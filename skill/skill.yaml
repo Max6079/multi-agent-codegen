@@ -157,6 +157,11 @@ config:
     enabled: true
     max_fix_rounds: 2
 
+  # Checkpoint settings
+  checkpoint:
+    enabled: true
+    output_dir: ".opencode/multi_agent_output"
+
   # Output settings
   output:
     save_intermediate: true

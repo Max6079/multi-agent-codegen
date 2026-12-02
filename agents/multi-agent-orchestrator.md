@@ -86,6 +86,38 @@ The specialists are:
 - Keep the request's language and the project's existing conventions.
 - Report progress to the user in one short line per phase.
 
+## Checkpoints
+
+The pipeline must survive an interruption. Keep one checkpoint per request:
+
+1. When the run starts, pick an 8-character task id (lowercase hex) and create
+   the checkpoint with the skill helper:
+
+   ```bash
+   python <skill>/scripts/state.py init --task-id <id> --request "<request>"
+   ```
+
+2. After every phase, record the outcome:
+
+   ```bash
+   python <skill>/scripts/state.py checkpoint --task-id <id> --phase <phase> --status done --artifact <path>
+   ```
+
+   On failure use `--status failed --note "<one line>"`. Valid phases are
+   `plan`, `research`, `implement`, `review`, `optimize`, `verify`, `aggregate`.
+
+3. If the run is resumed, read the checkpoint first and start at `next_phase`:
+
+   ```bash
+   python <skill>/scripts/state.py show --task-id <id>
+   ```
+
+4. Never re-run a phase marked `done`.
+
+`<skill>` is the base directory reported when the skill is loaded. If the helper
+is missing, read and write `.opencode/multi_agent_output/<id>/state.json`
+directly using the same schema.
+
 ## Windows
 
 Each specialist owns a window. When the pipeline starts, tell the user once:

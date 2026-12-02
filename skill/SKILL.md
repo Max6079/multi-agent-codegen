@@ -78,6 +78,22 @@ refreshes once per second while it is open.
 7. **Aggregation** - `aggregator` integrates the components, runs the tests
    and writes the documentation.
 
+## Checkpoints and resume
+
+Every run writes a checkpoint to
+`.opencode/multi_agent_output/<task_id>/state.json` after each phase. The
+orchestrator uses `scripts/state.py` to create and update it.
+
+```bash
+python scripts/state.py init       --task-id <id> --request "<request>"
+python scripts/state.py checkpoint --task-id <id> --phase verify --status failed --note "pytest: 2 failed"
+python scripts/state.py show       --task-id <id>
+python scripts/state.py list
+```
+
+Resume an interrupted run with `/multi_agent_codegen:resume <task_id>`; the
+orchestrator starts at `next_phase` and never re-runs a phase marked `done`.
+
 ## Rules
 
 - Launch a wave with one `subagent` call per agent, all in the same step.
@@ -94,10 +110,13 @@ refreshes once per second while it is open.
 - Optimizer workers: 2
 - Refinement max iterations: 2
 - Approval threshold: 8.0
+- Verification max fix rounds: 2
+- Checkpoint output: `.opencode/multi_agent_output`
 
 ## Supporting files
 
 - `skill.yaml` - agent definitions, models and pipeline configuration
+- `scripts/state.py` - checkpoint and resume helper for interrupted runs
 - `handlers.py` - legacy mock pipeline runner, kept for reference only. The
   live pipeline runs through the `subagent` tool, not through this script.
 - `commands.py` - legacy command registry, kept for reference only

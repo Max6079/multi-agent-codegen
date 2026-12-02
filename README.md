@@ -62,6 +62,8 @@ skill/                              # copy into your OpenCode skills directory
   commands.py
   handlers.py
   README.md
+  scripts/
+    state.py
 agents/                             # copy into ~/.config/opencode/agents
   multi-agent-orchestrator.md
   planner.md
@@ -76,6 +78,9 @@ commands/multi_agent_codegen/       # copy into ~/.config/opencode/commands
   verify.md
   demo.md
   list-agents.md
+  resume.md
+tests/
+  test_state.py
 ```
 
 ## Install
@@ -113,12 +118,33 @@ Restart the TUI (or `/reload`) so the new agents and commands are picked up.
 ```bash
 /multi_agent_codegen:generate "Create a REST API for task management with users, projects and tasks"
 /multi_agent_codegen:verify
+/multi_agent_codegen:resume abc12345
 /multi_agent_codegen:demo
 /multi_agent_codegen:list-agents
 ```
 
 The orchestrator launches each wave with foreground `subagent` calls so the
 pipeline continues automatically from one phase to the next.
+
+## Checkpoints and resume
+
+Each run writes `.opencode/multi_agent_output/<task_id>/state.json` after every
+phase. If a run is interrupted, continue it instead of starting over:
+
+```bash
+python skill/scripts/state.py list
+python skill/scripts/state.py show --task-id <id>
+```
+
+```bash
+/multi_agent_codegen:resume <id>
+```
+
+The helper is dependency-free and is covered by `tests/test_state.py`:
+
+```bash
+python -m unittest discover -s tests
+```
 
 ## Configuration
 
