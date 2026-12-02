@@ -1,7 +1,7 @@
 name: "multi_agent_codegen"
-version: "1.0.0"
-description: "Multi-agent code generation system with parallel fan-out/fan-in and iterative refinement using NVIDIA models"
-author: "OpenCode User"
+version: "1.1.0"
+description: "Multi-agent code generation system with parallel fan-out/fan-in, iterative refinement, a verification gate and resumable checkpoints"
+author: "Max6079"
 
 # Subagents define the specialized roles
 subagents:
@@ -135,6 +135,26 @@ commands:
     description: "List all configured agents and their models"
     usage: "/multi_agent_codegen:list-agents"
     handler: "list_agents"
+
+  - name: "verify"
+    description: "Run only the verification gate on the current project"
+    usage: "/multi_agent_codegen:verify"
+    handler: "verify_code"
+
+  - name: "resume"
+    description: "Resume an interrupted run from its last checkpoint"
+    usage: "/multi_agent_codegen:resume <task_id>"
+    handler: "resume_code"
+
+  - name: "pr"
+    description: "Run the pipeline and open a pull request with the result"
+    usage: "/multi_agent_codegen:pr <request>"
+    handler: "generate_and_pr"
+
+  - name: "doctor"
+    description: "Check that the installation is complete and consistent"
+    usage: "/multi_agent_codegen:doctor"
+    handler: "doctor"
 
 # Configuration
 config:

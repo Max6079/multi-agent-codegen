@@ -16,6 +16,18 @@ import uuid
 # Add skill directory to path
 SKILL_DIR = Path(__file__).parent
 sys.path.insert(0, str(SKILL_DIR))
+sys.path.insert(0, str(SKILL_DIR / "scripts"))
+
+try:
+    from pipeline_config import read_models
+    MODELS = read_models()
+except Exception:  # pragma: no cover - a partial install still has to import
+    MODELS = {}
+
+
+def model_for(agent: str) -> str:
+    """Resolve an agent's model from models.yaml (the single source of truth)."""
+    return MODELS.get(agent, "unconfigured")
 
 
 class AgentRole(Enum):
@@ -24,6 +36,7 @@ class AgentRole(Enum):
     WORKER = "worker"
     CRITIC = "critic"
     OPTIMIZER = "optimizer"
+    TESTER = "tester"
     AGGREGATOR = "aggregator"
 
 
@@ -46,6 +59,7 @@ class ExecutionContext:
     worker_outputs: Dict[str, Any] = field(default_factory=dict)
     critic_reviews: Dict[str, Any] = field(default_factory=dict)
     optimized_outputs: Dict[str, Any] = field(default_factory=dict)
+    verification: Optional[Dict] = None
     final_output: Optional[Dict] = None
     iteration: int = 0
 
@@ -94,6 +108,13 @@ async def call_agent(agent_name: str, prompt: str, model: str, temperature: floa
             "optimizations": ["Redis caching", "Connection pooling", "Query optimization", "Response compression"],
             "benchmarks": {"before": {"latency_p99": "245ms", "throughput": "120 req/s"}, "after": {"latency_p99": "89ms", "throughput": "340 req/s"}}
         },
+        "tester": {
+            "status": "pass",
+            "commands": [{"cmd": "pytest -q", "exit": 0, "summary": "42 passed"}],
+            "failures": [],
+            "fixed": [],
+            "log_excerpt": ""
+        },
         "aggregator": {
             "project_structure": {
                 "src/": ["models.py", "services.py", "api.py", "main.py"],
@@ -119,7 +140,7 @@ REQUEST: {request}
 Output a JSON plan with subtasks, dependencies, and parallelization strategy."""
     
     result = await call_agent("planner", prompt, 
-        "nvidia/nvidia/nemotron-3-ultra-550b-a55b", 0.3, 4096)
+        model_for("planner"), 0.3, 4096)
     context.plan = result
     return result
 
@@ -144,7 +165,7 @@ CONTEXT: {json.dumps(context.plan, indent=2)}
 Output findings, patterns, libraries, and considerations as JSON."""
         
         result = await call_agent(researcher_id, prompt,
-            "nvidia/stepfun-ai/step-5-preview", 0.4, 4096)
+            model_for("researcher"), 0.4, 4096)
         results[subtask['id']] = result
     
     context.research_results = results
@@ -188,7 +209,7 @@ CRITIC FEEDBACK: {json.dumps(review, indent=2)}
 Output improved code files as JSON."""
             
             result = await call_agent(worker_id, prompt,
-                "nvidia/nvidia/nemotron-3.5-bolt-e4b", 0.5, 8192)
+                model_for("worker"), 0.5, 8192)
             current_outputs[subtask['id']] = result
             context.worker_outputs[f"{subtask['id']}_iter{iteration}"] = result
         
@@ -208,7 +229,7 @@ ITERATION: {iteration}
 Output scores (1-10), issues, suggestions, and approval as JSON."""
             
             result = await call_agent(critic_id, prompt,
-                "nvidia/mistralai/mistral-large-4-1t-a52b", 0.2, 4096)
+                model_for("critic"), 0.2, 4096)
             context.critic_reviews[subtask['id']] = result
             
             if not result.get("approved", False):
@@ -238,11 +259,26 @@ FOCUS: performance, memory, scalability, maintainability
 Output optimized code files and benchmarks as JSON."""
         
         result = await call_agent(optimizer_id, prompt,
-            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", 0.3, 8192)
+            model_for("optimizer"), 0.3, 8192)
         optimized[subtask_id] = result
         context.optimized_outputs[subtask_id] = result
     
     return optimized
+
+
+async def run_tester(context: ExecutionContext, optimized_outputs: Dict) -> Dict:
+    """Run the verification gate over the optimized output"""
+    prompt = f"""Verify the optimized project. Run build, tests and lint.
+
+PROJECT FILES: {json.dumps(optimized_outputs, indent=2)}
+ORIGINAL REQUEST: {context.original_request}
+
+Output a pass/fail report as JSON with the commands, the failures and the log excerpt."""
+
+    result = await call_agent("tester", prompt,
+        model_for("tester"), 0.1, 4096)
+    context.verification = result
+    return result
 
 
 async def run_aggregator(context: ExecutionContext, optimized_outputs: Dict) -> Dict:
@@ -256,7 +292,7 @@ PLAN: {json.dumps(context.plan, indent=2)}
 Output complete project structure, tests, docs, and deployment files as JSON."""
     
     result = await call_agent("aggregator", prompt,
-        "opencode/deepseek-v4.1-flash-free", 0.2, 4096)
+        model_for("aggregator"), 0.2, 4096)
     context.final_output = result
     return result
 
@@ -290,8 +326,16 @@ async def generate_code(request: str, config: Dict) -> Dict:
     print("\n=== Phase 4: Optimization ===")
     optimized = await run_optimizers(context, worker_outputs, config.get("parallel", {}).get("optimizer_workers", 2))
     
-    # Phase 5: Aggregation
-    print("\n=== Phase 5: Aggregation ===")
+    # Phase 5: Verification
+    print("\n=== Phase 5: Verification ===")
+    verification = await run_tester(context, optimized)
+    if verification.get("status") != "pass":
+        print("Verification failed:")
+        for failure in verification.get("failures", []):
+            print(f"  - {failure.get('file')}: {failure.get('message')}")
+    
+    # Phase 6: Aggregation
+    print("\n=== Phase 6: Aggregation ===")
     final = await run_aggregator(context, optimized)
     
     print(f"\nCode generation completed for task: {task_id}")
@@ -308,6 +352,7 @@ async def generate_code(request: str, config: Dict) -> Dict:
         "research": context.research_results,
         "implementation": context.worker_outputs,
         "optimized": context.optimized_outputs,
+        "verification": context.verification,
         "final": context.final_output
     }
     with open(output_file, 'w') as f:
@@ -321,12 +366,13 @@ async def generate_code(request: str, config: Dict) -> Dict:
 def list_agents():
     """List all configured agents"""
     agents = [
-        {"role": "Planner", "model": "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "workers": 1, "temp": 0.3},
-        {"role": "Researcher", "model": "nvidia/stepfun-ai/step-5-preview", "workers": 3, "temp": 0.4},
-        {"role": "Worker", "model": "nvidia/nvidia/nemotron-3.5-bolt-e4b", "workers": 4, "temp": 0.5},
-        {"role": "Critic", "model": "nvidia/mistralai/mistral-large-4-1t-a52b", "workers": 3, "temp": 0.2},
-        {"role": "Optimizer", "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "workers": 2, "temp": 0.3},
-        {"role": "Aggregator", "model": "opencode/deepseek-v4.1-flash-free", "workers": 1, "temp": 0.2},
+        {"role": "Planner", "model": model_for("planner"), "workers": 1, "temp": 0.3},
+        {"role": "Researcher", "model": model_for("researcher"), "workers": 3, "temp": 0.4},
+        {"role": "Worker", "model": model_for("worker"), "workers": 4, "temp": 0.5},
+        {"role": "Critic", "model": model_for("critic"), "workers": 3, "temp": 0.2},
+        {"role": "Optimizer", "model": model_for("optimizer"), "workers": 2, "temp": 0.3},
+        {"role": "Tester", "model": model_for("tester"), "workers": 1, "temp": 0.1},
+        {"role": "Aggregator", "model": model_for("aggregator"), "workers": 1, "temp": 0.2},
     ]
     
     print("\nConfigured Agents:")

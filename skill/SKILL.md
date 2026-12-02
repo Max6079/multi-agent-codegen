@@ -49,6 +49,10 @@ Resume an interrupted run from its last checkpoint.
 
 Run the whole pipeline and open a pull request with the verified result.
 
+### `/multi_agent_codegen/doctor`
+
+Check that the installation is complete and consistent.
+
 ### `/multi_agent_codegen/demo`
 
 Run the pipeline with a canned REST API request.
@@ -108,9 +112,12 @@ orchestrator starts at `next_phase` and never re-runs a phase marked `done`.
 
 ## Rules
 
-- Launch a wave with one `subagent` call per agent, all in the same step.
-- Wait for the child reports before fanning in; never invent a child result.
+- Launch a wave with one `subagent` call per agent, all in the same message.
+- Call `subagent` in the **foreground** so each child's report comes back
+  inline and the pipeline continues into the next phase by itself.
+- Never end the turn to "wait" for a wave; never invent a child result.
 - Respect the plan's dependencies: dependent subtasks run in a later wave.
+- Checkpoint every phase so an interrupted run can be resumed.
 - Keep the request's language and the project's existing conventions.
 
 ## Configuration
@@ -129,6 +136,10 @@ orchestrator starts at `next_phase` and never re-runs a phase marked `done`.
 ## Supporting files
 
 - `skill.yaml` - agent definitions, models and pipeline configuration
+- `models.yaml` - single source of truth for every agent's model
+- `scripts/pipeline_config.py` - reads and writes model configuration
+- `scripts/sync_models.py` - propagates models.yaml into the agent files
+- `scripts/doctor.py` - validates the whole installation
 - `scripts/state.py` - checkpoint and resume helper for interrupted runs
 - `scripts/ship.py` - creates the branch, commit and pull request for a run
 - `handlers.py` - legacy mock pipeline runner, kept for reference only. The

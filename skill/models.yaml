@@ -1,0 +1,17 @@
+# Single source of truth for the models used by the multi-agent pipeline.
+#
+# Change a model here, then run:
+#   python skill/scripts/sync_models.py
+#
+# `sync_models.py --check` fails when agents/*.md or skill/skill.yaml drift
+# away from this file. `python skill/scripts/doctor.py` validates the whole
+# installation.
+agents:
+  multi-agent-orchestrator: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+  planner: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+  researcher: nvidia/stepfun-ai/step-5-preview
+  worker: nvidia/nvidia/nemotron-3.5-bolt-e4b
+  critic: nvidia/mistralai/mistral-large-4-1t-a52b
+  optimizer: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
+  tester: nvidia/mistralai/mistral-large-4-1t-a52b
+  aggregator: opencode/deepseek-v4.1-flash-free

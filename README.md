@@ -58,11 +58,15 @@ and `skill/skill.yaml` to use your own providers.
 skill/                              # copy into your OpenCode skills directory
   SKILL.md
   skill.yaml
+  models.yaml
   __init__.py
   commands.py
   handlers.py
   README.md
   scripts/
+    pipeline_config.py
+    sync_models.py
+    doctor.py
     state.py
     ship.py
 agents/                             # copy into ~/.config/opencode/agents
@@ -81,9 +85,11 @@ commands/multi_agent_codegen/       # copy into ~/.config/opencode/commands
   list-agents.md
   resume.md
   pr.md
+  doctor.md
 tests/
   test_state.py
   test_ship.py
+  test_pipeline_config.py
 ```
 
 ## Install
@@ -123,6 +129,7 @@ Restart the TUI (or `/reload`) so the new agents and commands are picked up.
 /multi_agent_codegen:verify
 /multi_agent_codegen:resume abc12345
 /multi_agent_codegen:pr "Create a REST API for task management"
+/multi_agent_codegen:doctor
 /multi_agent_codegen:demo
 /multi_agent_codegen:list-agents
 ```
@@ -196,6 +203,34 @@ config:
   output:
     save_intermediate: true
     output_dir: ".opencode/multi_agent_output"
+```
+
+## Models
+
+`skill/models.yaml` is the single source of truth for which model every agent
+uses. Change it there, then propagate the change:
+
+```bash
+python skill/scripts/sync_models.py           # rewrite the agent files
+python skill/scripts/sync_models.py --check   # fail if anything drifted
+```
+
+The agent definitions in `agents/*.md`, the subagent block in `skill/skill.yaml`
+and the legacy runner in `skill/handlers.py` all read from it, so a model
+change can no longer drift between them.
+
+## Doctor
+
+```bash
+python skill/scripts/doctor.py
+```
+
+It checks the Python version, the skill files, `models.yaml`, every agent file
+and its model, the commands, the legacy runner, `git`, `gh` authentication and
+the output directory. It exits non-zero when something is broken.
+
+```bash
+/multi_agent_codegen:doctor
 ```
 
 ## Notes
