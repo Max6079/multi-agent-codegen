@@ -1,0 +1,18 @@
+{
+  "name": "opencode-multi-agent-windows",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Live TUI dashboard that shows every multi-agent child session (agent window) with role, status, model and latest output.",
+  "exports": {
+    "./tui": "./src/tui.tsx"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.4.3"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
+  }
+}
