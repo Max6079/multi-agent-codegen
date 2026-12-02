@@ -22,6 +22,7 @@ Every specialist is a real OpenCode subagent, so every specialist owns its own
 | Worker | `worker` | nemotron-3.5-bolt | Implements the subtasks in the repository |
 | Critic | `critic` | mistral-large-4 | Reviews the implementation, scores it, requests fixes |
 | Optimizer | `optimizer` | nemotron-3.5-super-vl | Performance, memory and scalability pass |
+| Tester | `tester` | mistral-large-4 | Runs build, tests and lint; reports pass/fail |
 | Aggregator | `aggregator` | deepseek-v4.1-flash-free | Integrates everything, tests it, writes the docs |
 
 Most models are NVIDIA-hosted (e.g. `nvidia/nvidia/nemotron-3.5-bolt-e4b`); the aggregator uses OpenCode's free DeepSeek V4.1 Flash (`opencode/deepseek-v4.1-flash-free`).
@@ -71,7 +72,10 @@ refreshes once per second while it is open.
 4. **Refinement** - one `critic` per implementation. Unapproved work goes back
    to the `worker` with the review, for at most 2 rounds.
 5. **Optimization** - `optimizer` applies measurable performance improvements.
-6. **Aggregation** - `aggregator` integrates the components, runs the tests
+6. **Verification** - `tester` runs build, tests and lint. Failures go back to
+   the owning `worker` for at most 2 fix rounds; a failing build never reaches
+   aggregation.
+7. **Aggregation** - `aggregator` integrates the components, runs the tests
    and writes the documentation.
 
 ## Rules

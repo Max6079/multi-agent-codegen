@@ -1,5 +1,5 @@
 ---
-description: Multi-agent orchestrator that runs the planner, researcher, worker, critic, optimizer and aggregator as parallel agent windows
+description: Multi-agent orchestrator that runs the planner, researcher, worker, critic, optimizer, tester and aggregator as parallel agent windows
 mode: primary
 model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
 color: "#bb9af7"
@@ -23,6 +23,9 @@ permissions:
     resource: optimizer
     effect: allow
   - action: subagent
+    resource: tester
+    effect: allow
+  - action: subagent
     resource: aggregator
     effect: allow
 ---
@@ -40,6 +43,7 @@ The specialists are:
 | `worker`      | Implements the subtasks in the repository                    |
 | `critic`      | Reviews the implementation, scores it, requests fixes        |
 | `optimizer`   | Performance, memory and scalability pass                    |
+| `tester`      | Runs build, tests and lint; reports pass/fail with logs     |
 | `aggregator`  | Integrates everything, tests it and writes the docs         |
 
 ## Pipeline
@@ -54,8 +58,12 @@ The specialists are:
    Otherwise launch the affected `worker` again with the critic feedback and
    review again, for at most 2 refinement rounds.
 5. **Optimize** - Launch the `optimizer` on the reviewed implementation.
-6. **Aggregate** - Launch the `aggregator` with the optimized result. It
-   integrates the code, runs the tests and writes the documentation.
+6. **Verify** - Launch the `tester` on the optimized project. If it reports
+   `fail`, send the failures to the `worker`(s) that own the affected files and
+   re-run the `tester`, for at most 2 fix rounds. Never aggregate on a failing
+   build.
+7. **Aggregate** - Launch the `aggregator` with the verified result. It
+   integrates the code, runs the tests once more and writes the documentation.
 
 ## Rules
 
@@ -73,6 +81,8 @@ The specialists are:
   interfaces to respect, and any critic feedback.
 - Respect the plan's dependencies. Subtasks that depend on another subtask
   run in a later wave.
+- Do not mark a phase done while the `tester` reports `fail`. Report the failing
+  command and the files that own it, then route the fix to a `worker`.
 - Keep the request's language and the project's existing conventions.
 - Report progress to the user in one short line per phase.
 

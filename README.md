@@ -31,7 +31,9 @@ its own **agent window** you can watch while it works.
 4. **Review** — one `critic` per implementation; unapproved work goes back to
    the `worker` for at most 2 rounds (`approval_threshold: 8.0`).
 5. **Optimize** — `optimizer` applies measurable performance improvements.
-6. **Aggregate** — `aggregator` integrates the code, runs the tests and writes
+6. **Verify** — `tester` runs build, tests and lint; failures route back to the
+   owning `worker` for at most 2 rounds.
+7. **Aggregate** — `aggregator` integrates the code, runs the tests and writes
    the documentation.
 
 ## Agents
@@ -44,6 +46,7 @@ its own **agent window** you can watch while it works.
 | `worker` | Implements the subtasks | `nvidia/nvidia/nemotron-3.5-bolt-e4b` |
 | `critic` | Reviews, scores and requests fixes | `nvidia/mistralai/mistral-large-4-1t-a52b` |
 | `optimizer` | Performance, memory, scalability | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| `tester` | Build, tests and lint gate | `nvidia/mistralai/mistral-large-4-1t-a52b` |
 | `aggregator` | Integrates, tests, writes the docs | `opencode/deepseek-v4.1-flash-free` |
 
 Model ids are plain `provider/model` references. Swap them in `agents/*.md`
@@ -66,9 +69,11 @@ agents/                             # copy into ~/.config/opencode/agents
   worker.md
   critic.md
   optimizer.md
+  tester.md
   aggregator.md
 commands/multi_agent_codegen/       # copy into ~/.config/opencode/commands
   generate.md
+  verify.md
   demo.md
   list-agents.md
 ```
@@ -107,6 +112,7 @@ Restart the TUI (or `/reload`) so the new agents and commands are picked up.
 
 ```bash
 /multi_agent_codegen:generate "Create a REST API for task management with users, projects and tasks"
+/multi_agent_codegen:verify
 /multi_agent_codegen:demo
 /multi_agent_codegen:list-agents
 ```
