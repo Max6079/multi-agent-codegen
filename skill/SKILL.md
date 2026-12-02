@@ -37,6 +37,18 @@ Run the whole pipeline for a request.
 /multi_agent_codegen/generate "Create a REST API for task management with users, projects, tasks"
 ```
 
+### `/multi_agent_codegen/verify`
+
+Run only the verification gate (build, tests, lint) on the current project.
+
+### `/multi_agent_codegen/resume <task_id>`
+
+Resume an interrupted run from its last checkpoint.
+
+### `/multi_agent_codegen/pr <request>`
+
+Run the whole pipeline and open a pull request with the verified result.
+
 ### `/multi_agent_codegen/demo`
 
 Run the pipeline with a canned REST API request.
@@ -112,11 +124,13 @@ orchestrator starts at `next_phase` and never re-runs a phase marked `done`.
 - Approval threshold: 8.0
 - Verification max fix rounds: 2
 - Checkpoint output: `.opencode/multi_agent_output`
+- Delivery mode: `working-tree` (use `/multi_agent_codegen:pr` for a PR)
 
 ## Supporting files
 
 - `skill.yaml` - agent definitions, models and pipeline configuration
 - `scripts/state.py` - checkpoint and resume helper for interrupted runs
+- `scripts/ship.py` - creates the branch, commit and pull request for a run
 - `handlers.py` - legacy mock pipeline runner, kept for reference only. The
   live pipeline runs through the `subagent` tool, not through this script.
 - `commands.py` - legacy command registry, kept for reference only

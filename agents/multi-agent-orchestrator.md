@@ -118,6 +118,26 @@ The pipeline must survive an interruption. Keep one checkpoint per request:
 is missing, read and write `.opencode/multi_agent_output/<id>/state.json`
 directly using the same schema.
 
+## Delivery
+
+By default the assembled project stays in the working tree. When the request
+asks for a pull request (or the `/pr` command is used), ship the verified
+result instead:
+
+1. Create the branch `multi-agent/<task_id>` off the current base branch.
+2. Commit the assembled project with a descriptive message.
+3. Push the branch and open a PR with `gh pr create`.
+4. Put the request, the phase summary and the verification result in the PR
+   body, then report the PR URL.
+
+Use the helper when it is available:
+
+```bash
+python <skill>/scripts/ship.py --task-id <id> --title "<short title>"
+```
+
+Never push directly to `main`. Never open a PR when verification failed.
+
 ## Windows
 
 Each specialist owns a window. When the pipeline starts, tell the user once:

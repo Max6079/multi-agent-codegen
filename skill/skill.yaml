@@ -162,6 +162,11 @@ config:
     enabled: true
     output_dir: ".opencode/multi_agent_output"
 
+  # Delivery settings
+  delivery:
+    mode: "working-tree"   # working-tree | pull-request
+    base_branch: "main"
+
   # Output settings
   output:
     save_intermediate: true

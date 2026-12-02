@@ -64,6 +64,7 @@ skill/                              # copy into your OpenCode skills directory
   README.md
   scripts/
     state.py
+    ship.py
 agents/                             # copy into ~/.config/opencode/agents
   multi-agent-orchestrator.md
   planner.md
@@ -79,8 +80,10 @@ commands/multi_agent_codegen/       # copy into ~/.config/opencode/commands
   demo.md
   list-agents.md
   resume.md
+  pr.md
 tests/
   test_state.py
+  test_ship.py
 ```
 
 ## Install
@@ -119,6 +122,7 @@ Restart the TUI (or `/reload`) so the new agents and commands are picked up.
 /multi_agent_codegen:generate "Create a REST API for task management with users, projects and tasks"
 /multi_agent_codegen:verify
 /multi_agent_codegen:resume abc12345
+/multi_agent_codegen:pr "Create a REST API for task management"
 /multi_agent_codegen:demo
 /multi_agent_codegen:list-agents
 ```
@@ -145,6 +149,33 @@ The helper is dependency-free and is covered by `tests/test_state.py`:
 ```bash
 python -m unittest discover -s tests
 ```
+
+## Delivery
+
+The default leaves the assembled project in the working tree. To ship it as a
+pull request instead:
+
+```bash
+/multi_agent_codegen:pr "Create a REST API for task management"
+```
+
+That runs the whole pipeline and then:
+
+1. creates the branch `multi-agent/<task_id>`,
+2. commits the assembled project,
+3. pushes the branch,
+4. opens a PR with `gh pr create`, including the request, the phase summary and
+   the verification result.
+
+The same thing can be done manually against an existing run:
+
+```bash
+python skill/scripts/ship.py --task-id <id> --title "feat: task API" --dry-run
+python skill/scripts/ship.py --task-id <id> --title "feat: task API"
+```
+
+It never pushes to the base branch, and it refuses to ship a clean working tree
+unless you pass `--allow-empty`.
 
 ## Configuration
 
