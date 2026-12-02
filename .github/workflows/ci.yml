@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Python tests + model sync
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run the skill tests
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: python -m unittest discover -s tests -v
+
+      - name: Check that models are in sync
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: python skill/scripts/sync_models.py --check
+
+  plugin-smoke:
+    name: Plugin smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install plugin dependencies
+        working-directory: plugins/multi-agent-windows
+        run: bun install
+
+      - name: Run the dashboard smoke test
+        working-directory: plugins/multi-agent-windows
+        run: bun test/smoke.tsx

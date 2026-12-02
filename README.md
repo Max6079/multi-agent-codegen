@@ -1,5 +1,7 @@
 # Multi-Agent Code Generation
 
+[![CI](https://github.com/Max6079/multi-agent-codegen/actions/workflows/ci.yml/badge.svg)](https://github.com/Max6079/multi-agent-codegen/actions/workflows/ci.yml)
+
 A multi-agent code-generation pipeline for [OpenCode](https://opencode.ai).
 It decomposes a coding request, researches it, implements it in parallel,
 reviews and refines it, optimizes it, and finally integrates everything into a
@@ -90,6 +92,11 @@ tests/
   test_state.py
   test_ship.py
   test_pipeline_config.py
+plugins/multi-agent-windows/        # optional TUI dashboard (register in cli.json)
+  src/tui.tsx
+  test/smoke.tsx
+  package.json
+.github/workflows/ci.yml           # tests + model-sync check
 ```
 
 ## Install
@@ -231,6 +238,47 @@ the output directory. It exits non-zero when something is broken.
 
 ```bash
 /multi_agent_codegen:doctor
+```
+
+## Dashboard plugin
+
+`plugins/multi-agent-windows/` is a TUI-only OpenCode plugin that shows a live
+dashboard of every agent window in the current session (role, status, model,
+tokens and latest output). Open it with `/agent-windows`, step through windows
+with the arrow keys and press `enter` to jump into one.
+
+Register it in `~/.config/opencode/cli.json`:
+
+```json
+{
+  "plugins": [{ "package": "/absolute/path/to/multi-agent-codegen/plugins/multi-agent-windows" }]
+}
+```
+
+Then reload the TUI (`/reload`). See
+[`plugins/multi-agent-windows/README.md`](plugins/multi-agent-windows/README.md).
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`:
+
+- the Python test suite (`python -m unittest discover -s tests`),
+- a model-drift check (`python skill/scripts/sync_models.py --check`),
+- the dashboard plugin smoke test (`bun test/smoke.tsx`).
+
+## Development workflow
+
+New work lands as a branch and a pull request, never as a direct push to
+`main`:
+
+```bash
+git checkout -b feat/my-change
+# ...edit...
+git commit -m "feat: my change"
+git push -u origin feat/my-change
+gh pr create --fill
+# after CI is green:
+gh pr merge --merge --delete-branch
 ```
 
 ## Notes
