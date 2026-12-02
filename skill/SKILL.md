@@ -1,0 +1,100 @@
+---
+name: multi_agent_codegen
+description: Multi-agent code generation with parallel fan-out/fan-in, critic refinement and a live dashboard of every agent window
+---
+
+# Multi-Agent Code Generation
+
+A multi-agent code generation system. It decomposes a coding task, runs
+specialised agents in parallel, refines through critic review, optimizes for
+performance, and aggregates everything into a final deliverable.
+
+Every specialist is a real OpenCode subagent, so every specialist owns its own
+**agent window** (a child session) that you can watch while it generates.
+
+## Agents
+
+| Role | Agent id | Model | Job |
+|------|----------|-------|-----|
+| Orchestrator | `multi-agent-orchestrator` | nemotron-3-ultra | Runs the pipeline, launches every wave |
+| Planner | `planner` | nemotron-3-ultra | Decomposes the request into subtasks with dependencies |
+| Researcher | `researcher` | step-5 | Best practices, libraries and patterns per subtask |
+| Worker | `worker` | nemotron-3.5-bolt | Implements the subtasks in the repository |
+| Critic | `critic` | mistral-large-4 | Reviews the implementation, scores it, requests fixes |
+| Optimizer | `optimizer` | nemotron-3.5-super-vl | Performance, memory and scalability pass |
+| Aggregator | `aggregator` | deepseek-v4.1-flash-free | Integrates everything, tests it, writes the docs |
+
+Most models are NVIDIA-hosted (e.g. `nvidia/nvidia/nemotron-3.5-bolt-e4b`); the aggregator uses OpenCode's free DeepSeek V4.1 Flash (`opencode/deepseek-v4.1-flash-free`).
+
+## Commands
+
+### `/multi_agent_codegen/generate <request>`
+
+Run the whole pipeline for a request.
+
+```
+/multi_agent_codegen/generate "Create a REST API for task management with users, projects, tasks"
+```
+
+### `/multi_agent_codegen/demo`
+
+Run the pipeline with a canned REST API request.
+
+### `/multi_agent_codegen/list-agents`
+
+List the specialists, their models, and how to watch their windows.
+
+## Agent windows
+
+Each specialist runs through the `subagent` tool, which starts a child session.
+That child session is the agent's window.
+
+| Action | How |
+|--------|-----|
+| Live dashboard of every window | `/agent-windows` |
+| Step to the next / previous agent window | `right` / `left` |
+| Pick a window from the composer picker | `up` in the composer, then `enter` |
+| Back to the orchestrator | `up` |
+| Open a dashboard row in its own window | `enter` (with the dashboard focused) |
+
+The dashboard shows one row per window with the agent role, `running`/`idle`
+state, the model, token usage and the latest text the agent produced. It
+refreshes once per second while it is open.
+
+## Pipeline
+
+1. **Planning** - `planner` decomposes the request into subtasks, dependencies
+   and a parallelization strategy.
+2. **Research** - one `researcher` per independent subtask, launched in one
+   wave so they run in parallel.
+3. **Implementation** - one `worker` per subtask, launched in one wave.
+4. **Refinement** - one `critic` per implementation. Unapproved work goes back
+   to the `worker` with the review, for at most 2 rounds.
+5. **Optimization** - `optimizer` applies measurable performance improvements.
+6. **Aggregation** - `aggregator` integrates the components, runs the tests
+   and writes the documentation.
+
+## Rules
+
+- Launch a wave with one `subagent` call per agent, all in the same step.
+- Wait for the child reports before fanning in; never invent a child result.
+- Respect the plan's dependencies: dependent subtasks run in a later wave.
+- Keep the request's language and the project's existing conventions.
+
+## Configuration
+
+- Max concurrent agents: 8
+- Researcher workers: 3
+- Worker workers: 4
+- Critic workers: 3
+- Optimizer workers: 2
+- Refinement max iterations: 2
+- Approval threshold: 8.0
+
+## Supporting files
+
+- `skill.yaml` - agent definitions, models and pipeline configuration
+- `handlers.py` - legacy mock pipeline runner, kept for reference only. The
+  live pipeline runs through the `subagent` tool, not through this script.
+- `commands.py` - legacy command registry, kept for reference only
+- `README.md` - full documentation

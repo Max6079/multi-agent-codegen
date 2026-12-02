@@ -1,0 +1,149 @@
+# Multi-Agent Code Generation
+
+A multi-agent code-generation pipeline for [OpenCode](https://opencode.ai).
+It decomposes a coding request, researches it, implements it in parallel,
+reviews and refines it, optimizes it, and finally integrates everything into a
+runnable deliverable.
+
+Every specialist is a real OpenCode agent (a child session), so each one owns
+its own **agent window** you can watch while it works.
+
+## Pipeline
+
+```
+                 multi-agent-orchestrator
+                           │
+      ┌────────────────────┼────────────────────┐
+      ▼                    ▼                    ▼
+   planner            researchers           (parallel)
+      │                    │
+      └─────────┬──────────┘
+                ▼
+            workers (parallel)  ──▶  critics (parallel)  ──▶  refine (≤2 rounds)
+                │
+                ▼
+            optimizer  ──▶  aggregator  ──▶  deliverable
+```
+
+1. **Plan** — `planner` decomposes the request into subtasks and dependencies.
+2. **Research** — one `researcher` per independent subtask, run in parallel.
+3. **Implement** — one `worker` per subtask, run in parallel.
+4. **Review** — one `critic` per implementation; unapproved work goes back to
+   the `worker` for at most 2 rounds (`approval_threshold: 8.0`).
+5. **Optimize** — `optimizer` applies measurable performance improvements.
+6. **Aggregate** — `aggregator` integrates the code, runs the tests and writes
+   the documentation.
+
+## Agents
+
+| Agent | Role | Model |
+|-------|------|-------|
+| `multi-agent-orchestrator` | Runs the pipeline, launches every wave | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
+| `planner` | Task decomposition & architecture | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
+| `researcher` | Best practices, libraries, patterns | `nvidia/stepfun-ai/step-5-preview` |
+| `worker` | Implements the subtasks | `nvidia/nvidia/nemotron-3.5-bolt-e4b` |
+| `critic` | Reviews, scores and requests fixes | `nvidia/mistralai/mistral-large-4-1t-a52b` |
+| `optimizer` | Performance, memory, scalability | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| `aggregator` | Integrates, tests, writes the docs | `opencode/deepseek-v4.1-flash-free` |
+
+Model ids are plain `provider/model` references. Swap them in `agents/*.md`
+and `skill/skill.yaml` to use your own providers.
+
+## Repository layout
+
+```
+skill/                              # copy into your OpenCode skills directory
+  SKILL.md
+  skill.yaml
+  __init__.py
+  commands.py
+  handlers.py
+  README.md
+agents/                             # copy into ~/.config/opencode/agents
+  multi-agent-orchestrator.md
+  planner.md
+  researcher.md
+  worker.md
+  critic.md
+  optimizer.md
+  aggregator.md
+commands/multi_agent_codegen/       # copy into ~/.config/opencode/commands
+  generate.md
+  demo.md
+  list-agents.md
+```
+
+## Install
+
+> Paths below use `~/.config/opencode`. On older builds the skills directory
+> may be `~/.opencode/skill` instead — use whichever your OpenCode install reads.
+
+### Windows (PowerShell)
+
+```powershell
+$repo = "C:\path\to\multi-agent-codegen"
+$cfg  = "$HOME\.config\opencode"
+
+Copy-Item "$repo\skill"    "$cfg\skills\multi_agent_codegen" -Recurse -Force
+Copy-Item "$repo\agents\*" "$cfg\agents" -Force
+Copy-Item "$repo\commands\multi_agent_codegen" "$cfg\commands\multi_agent_codegen" -Recurse -Force
+```
+
+### macOS / Linux
+
+```bash
+repo=/path/to/multi-agent-codegen
+cfg="$HOME/.config/opencode"
+
+mkdir -p "$cfg/skills" "$cfg/agents" "$cfg/commands"
+cp -r "$repo/skill" "$cfg/skills/multi_agent_codegen"
+cp "$repo"/agents/*.md "$cfg/agents/"
+cp -r "$repo/commands/multi_agent_codegen" "$cfg/commands/"
+```
+
+Restart the TUI (or `/reload`) so the new agents and commands are picked up.
+
+## Usage
+
+```bash
+/multi_agent_codegen:generate "Create a REST API for task management with users, projects and tasks"
+/multi_agent_codegen:demo
+/multi_agent_codegen:list-agents
+```
+
+The orchestrator launches each wave with foreground `subagent` calls so the
+pipeline continues automatically from one phase to the next.
+
+## Configuration
+
+Edit `skill/skill.yaml` to tune concurrency, refinement and output:
+
+```yaml
+config:
+  parallel:
+    max_concurrent_agents: 8
+    researcher_workers: 3
+    worker_workers: 4
+    critic_workers: 3
+    optimizer_workers: 2
+  refinement:
+    enabled: true
+    max_iterations: 2
+    approval_threshold: 8.0
+  output:
+    save_intermediate: true
+    output_dir: ".opencode/multi_agent_output"
+```
+
+## Notes
+
+- `handlers.py` is a legacy mock pipeline runner kept for reference; the live
+  pipeline runs through the `subagent` tool, not the script.
+- The default aggregator uses OpenCode's free DeepSeek V4.1 Flash. Most other
+  agents use NVIDIA-hosted models — set the matching provider credentials.
+- The `agents/` directory shipped with the skill is the source of truth for the
+  live agent definitions; `skill/skill.yaml` mirrors them for documentation.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

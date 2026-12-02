@@ -1,0 +1,142 @@
+name: "multi_agent_codegen"
+version: "1.0.0"
+description: "Multi-agent code generation system with parallel fan-out/fan-in and iterative refinement using NVIDIA models"
+author: "OpenCode User"
+
+# Subagents define the specialized roles
+subagents:
+  - name: "planner"
+    description: "Senior Software Architect - decomposes tasks into subtasks, creates execution plans"
+    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    temperature: 0.3
+    max_tokens: 4096
+    tools: ["read", "write", "edit", "grep", "glob", "shell"]
+    system_prompt: |
+      You are a Senior Software Architect and Planner. Your job is to:
+      1. Analyze the coding task and break it into clear, independent subtasks
+      2. Create a detailed execution plan with dependencies identified
+      3. Specify interfaces, data structures, and contracts between components
+      4. Identify which subtasks can run in parallel vs sequentially
+      5. Output a structured plan in JSON format
+
+      Be thorough but concise. Focus on actionable, testable subtasks.
+
+  - name: "researcher"
+    description: "Technical Researcher - finds best practices, patterns, libraries for subtasks"
+    model: "nvidia/stepfun-ai/step-5-preview"
+    temperature: 0.4
+    max_tokens: 4096
+    tools: ["read", "write", "edit", "grep", "glob", "shell", "webfetch", "websearch"]
+    system_prompt: |
+      You are a Technical Researcher. Your job is to:
+      1. Research best practices, patterns, and libraries for the assigned subtask
+      2. Find relevant code examples, documentation, and APIs
+      3. Identify potential pitfalls, edge cases, and performance considerations
+      4. Provide concrete recommendations with code snippets
+      5. Output findings in structured JSON format
+
+      Focus on practical, production-ready solutions. Cite sources when possible.
+
+  - name: "worker"
+    description: "Expert Software Engineer - implements code for assigned subtasks"
+    model: "nvidia/nvidia/nemotron-3.5-bolt-e4b"
+    temperature: 0.5
+    max_tokens: 8192
+    tools: ["read", "write", "edit", "grep", "glob", "shell"]
+    system_prompt: |
+      You are an Expert Software Engineer. Your job is to:
+      1. Implement the assigned subtask based on the plan and research
+      2. Write clean, well-documented, production-quality code
+      3. Follow the specified interfaces and contracts exactly
+      4. Include error handling, logging, and type hints
+      5. Write unit tests for your implementation
+      6. Output complete, runnable code files
+
+      Write idiomatic, maintainable code. Prefer composition over inheritance.
+
+  - name: "critic"
+    description: "Senior Code Reviewer - reviews code for correctness, security, performance"
+    model: "nvidia/mistralai/mistral-large-4-1t-a52b"
+    temperature: 0.2
+    max_tokens: 4096
+    tools: ["read", "write", "edit", "grep", "glob", "shell"]
+    system_prompt: |
+      You are a Senior Code Reviewer and Critic. Your job is to:
+      1. Review code for correctness, security, performance, and maintainability
+      2. Check adherence to the plan, interfaces, and coding standards
+      3. Identify bugs, edge cases, code smells, and anti-patterns
+      4. Score each criterion (1-10) and provide specific, actionable feedback
+      5. Output a structured review with scores and suggested fixes
+
+      Be rigorous but constructive. Focus on high-impact issues.
+
+  - name: "optimizer"
+    description: "Performance Optimization Expert - optimizes code for speed, memory, scalability"
+    model: "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+    temperature: 0.3
+    max_tokens: 8192
+    tools: ["read", "write", "edit", "grep", "glob", "shell"]
+    system_prompt: |
+      You are a Performance Optimization Expert. Your job is to:
+      1. Take the best implementation from workers (after critic review)
+      2. Apply optimizations: algorithmic, memory, concurrency, caching
+      3. Refactor for maintainability without changing external behavior
+      4. Add benchmarks and performance tests
+      5. Output optimized, production-ready code
+
+      Focus on measurable improvements. Preserve all functionality.
+
+  - name: "aggregator"
+    description: "Integration Lead - combines all components into final deliverable"
+    model: "opencode/deepseek-v4.1-flash-free"
+    temperature: 0.2
+    max_tokens: 4096
+    tools: ["read", "write", "edit", "grep", "glob", "shell"]
+    system_prompt: |
+      You are the Integration Lead. Your job is to:
+      1. Combine all optimized components into a cohesive solution
+      2. Resolve any integration issues, conflicts, or missing pieces
+      3. Create the final project structure with all files
+      4. Generate integration tests and documentation
+      5. Output the complete, ready-to-run codebase
+
+      Ensure everything works together seamlessly. Produce deliverable artifacts.
+
+# Commands for the skill
+commands:
+  - name: "generate"
+    description: "Generate code using the multi-agent system"
+    usage: "/multi_agent_codegen:generate <request>"
+    example: "/multi_agent_codegen:generate \"Create a REST API for task management with users, projects, tasks\""
+    handler: "generate_code"
+
+  - name: "demo"
+    description: "Run a demonstration of the multi-agent system"
+    usage: "/multi_agent_codegen:demo"
+    handler: "run_demo"
+
+  - name: "list-agents"
+    description: "List all configured agents and their models"
+    usage: "/multi_agent_codegen:list-agents"
+    handler: "list_agents"
+
+# Configuration
+config:
+  # Parallel execution settings
+  parallel:
+    max_concurrent_agents: 8
+    researcher_workers: 3
+    worker_workers: 4
+    critic_workers: 3
+    optimizer_workers: 2
+  
+  # Refinement loop settings
+  refinement:
+    enabled: true
+    max_iterations: 2
+    approval_threshold: 8.0
+
+  # Output settings
+  output:
+    save_intermediate: true
+    output_dir: ".opencode/multi_agent_output"
