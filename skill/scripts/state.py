@@ -38,6 +38,7 @@ PHASES: List[str] = [
     "optimize",
     "verify",
     "aggregate",
+    "acceptance",
 ]
 
 STATUSES = {"pending", "running", "done", "failed", "skipped"}

@@ -28,3 +28,22 @@ When the prompt contains critic feedback, address every point it raises:
 - Fix correctness, security and performance issues first.
 - Keep the interfaces and contracts from the plan unchanged.
 - Report what you changed in one short paragraph at the end.
+
+Always finish with a JSON object of this shape, after the summary:
+
+```json
+{
+  "subtask_id": "models",
+  "files": ["src/models.py", "tests/test_models.py"],
+  "tests": ["tests/test_models.py"],
+  "summary": "Added the data models and their unit tests."
+}
+```
+
+Rules:
+
+- `files` lists every file you created or edited. It must be non-empty; an
+  empty list means you did not do the work.
+- Create the real files on disk, not snippets in the message.
+- If the subtask genuinely needs no code change, still write the files and say
+  why in `summary`.
