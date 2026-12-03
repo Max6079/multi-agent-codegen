@@ -1,28 +1,37 @@
 #!/usr/bin/env python3
 """Guardrails for the multi-agent pipeline.
 
-Two jobs:
+Jobs:
 
-* ``wave``   - after a phase, check that the agent actually did its job:
-               a valid JSON contract, non-empty output, and (for code phases)
-               real file changes. Returns proceed / retry / escalate.
-* ``accept`` - after aggregation, check the acceptance report. Returns
-               proceed / loop (route back to a phase) / escalate.
+* ``wave-start``  - record the expected child ids for a wave and take a hash
+                    snapshot of the project tree before the wave starts.
+* ``wave-check``  - wait until every expected child report exists and is valid,
+                    then check the wave as a whole (including real file changes).
+* ``wave``        - validate one child report. Returns proceed / retry /
+                    escalate, plus revise for review/verify findings.
+* ``accept``      - after aggregation, check the acceptance report. Returns
+                    proceed / loop (route back to a phase) / escalate.
+* ``finish``      - refuse to call a run complete unless every phase is done,
+                    every wave is complete, the last verify passed and
+                    acceptance is done.
 
-The orchestrator saves each child's final message to a file and calls this
-script. Decisions are printed as JSON so the orchestrator can branch on them.
+The orchestrator saves each child's final message to
+``reports/<phase>/<child_id>.json`` and calls this script. Decisions are printed
+as JSON so the orchestrator can branch on them.
 
-Exit codes: 0 for every successful evaluation, 2 for a usage or parse error.
+Exit codes: 0 for every successful evaluation, 1 when ``finish`` refuses to
+accept a run, 2 for a usage or parse error.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
-import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 PHASES = ["plan", "research", "implement", "review", "optimize", "verify", "aggregate", "acceptance"]
 
@@ -44,6 +53,25 @@ CONTRACTS: Dict[str, Dict[str, Any]] = {
 
 OUTPUT_DIR = ".opencode/multi_agent_output"
 MIN_REPORT_CHARS = 20
+APPROVAL_THRESHOLD = 8.0
+
+# Directories that are never part of the project tree for change detection.
+IGNORED_DIRS = {
+    ".git",
+    ".opencode",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    "node_modules",
+    ".venv",
+    "venv",
+}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def extract_json(text: str) -> Optional[Dict[str, Any]]:
@@ -82,37 +110,81 @@ def extract_json(text: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def changed_files(cwd: str = ".") -> List[str]:
-    """Files changed in the working tree, ignoring pipeline bookkeeping."""
+def _safe_name(value: str) -> str:
+    """Keep ids usable as file names without allowing path traversal."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value)).strip("._")
+    if not safe:
+        raise ValueError(f"invalid name {value!r}")
+    return safe
+
+
+def _task_dir(output_dir: str, task_id: str) -> Path:
+    return Path(output_dir) / task_id
+
+
+def _manifest_path(task_dir: Path, phase: str, wave: str) -> Path:
+    return task_dir / "waves" / phase / f"{_safe_name(wave)}.json"
+
+
+def report_path(task_dir: Path, phase: str, child_id: str) -> Path:
+    return task_dir / "reports" / phase / f"{_safe_name(child_id)}.json"
+
+
+def _write_json(path: Path, data: Dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def _read_json(path: Path) -> Optional[Dict[str, Any]]:
     try:
-        result = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-        )
-    except OSError:
-        return []
-    if result.returncode != 0:
-        return []
-    files: List[str] = []
-    for line in result.stdout.splitlines():
-        if not line.strip():
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _is_ignored(relative: Path) -> bool:
+    return any(part in IGNORED_DIRS for part in relative.parts)
+
+
+def snapshot_tree(cwd: str = ".") -> Dict[str, str]:
+    """Hash every project file so before/after comparisons need no git repo."""
+    root = Path(cwd)
+    snapshot: Dict[str, str] = {}
+    if not root.exists():
+        return snapshot
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
             continue
-        path = line[3:].strip()
-        normalized = path.replace("\\", "/")
-        # Ignore pipeline bookkeeping (checkpoints, reports, guard output).
-        if normalized == ".opencode" or normalized.startswith(".opencode/") or OUTPUT_DIR in normalized:
+        try:
+            relative = path.relative_to(root)
+        except ValueError:
             continue
-        files.append(path)
-    return files
+        if _is_ignored(relative):
+            continue
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        snapshot[relative.as_posix()] = digest
+    return snapshot
+
+
+def changed_files(cwd: str = ".", baseline: Optional[Dict[str, str]] = None) -> List[str]:
+    """Files added, modified or removed relative to a previous snapshot."""
+    current = snapshot_tree(cwd)
+    before = baseline or {}
+    changed = [name for name, digest in current.items() if before.get(name) != digest]
+    removed = [name for name in before if name not in current]
+    return sorted(set(changed) | set(removed))
 
 
 def _is_empty(value: Any) -> bool:
     return isinstance(value, (list, dict, str, tuple)) and len(value) == 0
 
 
-def validate_contract(phase: str, report: Dict[str, Any]) -> List[str]:
+def _structural_problems(phase: str, report: Dict[str, Any]) -> List[str]:
+    """Problems with the shape of a report (missing fields, wrong types)."""
     contract = CONTRACTS.get(phase)
     if contract is None:
         return [f"unknown phase `{phase}`"]
@@ -146,6 +218,52 @@ def validate_contract(phase: str, report: Dict[str, Any]) -> List[str]:
     return problems
 
 
+def _command_exit_failures(report: Dict[str, Any]) -> List[str]:
+    """Commands that reported a non-zero exit code."""
+    failures: List[str] = []
+    commands = report.get("commands")
+    if not isinstance(commands, list):
+        return failures
+    for index, command in enumerate(commands, 1):
+        if not isinstance(command, dict):
+            continue
+        exit_code = command.get("exit", command.get("exit_code"))
+        if isinstance(exit_code, (int, float)) and exit_code != 0:
+            name = command.get("cmd") or command.get("command") or "?"
+            failures.append(f"command {index} ({name}) exited with {exit_code}")
+    return failures
+
+
+def _quality_problems(phase: str, report: Dict[str, Any]) -> List[str]:
+    """Problems with what a validly-shaped report says."""
+    problems: List[str] = []
+    if phase == "review":
+        score = report.get("overall_score")
+        if isinstance(score, (int, float)) and score < APPROVAL_THRESHOLD:
+            problems.append(
+                f"`overall_score` {score} is below the {APPROVAL_THRESHOLD} threshold"
+            )
+        issues = report.get("issues")
+        if isinstance(issues, list):
+            high = [
+                issue
+                for issue in issues
+                if isinstance(issue, dict)
+                and str(issue.get("severity", "")).strip().lower() == "high"
+            ]
+            if high:
+                problems.append(f"review has {len(high)} high severity issue(s)")
+        if report.get("approved") is False:
+            problems.append("review is not approved")
+    elif phase == "verify":
+        problems.extend(_command_exit_failures(report))
+    return problems
+
+
+def validate_contract(phase: str, report: Dict[str, Any]) -> List[str]:
+    return _structural_problems(phase, report) + _quality_problems(phase, report)
+
+
 def _decide(problems: List[str], attempt: int, max_retries: int) -> str:
     if not problems:
         return "proceed"
@@ -159,17 +277,20 @@ def evaluate_wave(
     max_retries: int = 2,
     require_changes: Optional[bool] = None,
     cwd: str = ".",
+    baseline: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     report = extract_json(report_text)
     problems: List[str] = []
+    structural: List[str] = []
     if report is None:
         problems.append("no JSON report found")
         report = {}
-    elif len(report_text.strip()) < MIN_REPORT_CHARS:
-        problems.append("report is too short to be useful")
-
-    if report:
-        problems.extend(validate_contract(phase, report))
+    else:
+        if len(report_text.strip()) < MIN_REPORT_CHARS:
+            structural.append("report is too short to be useful")
+        structural.extend(_structural_problems(phase, report))
+        problems.extend(structural)
+        problems.extend(_quality_problems(phase, report))
 
     changes: List[str] = []
     requires = CONTRACTS.get(phase, {}).get("require_changes", False)
@@ -178,11 +299,33 @@ def evaluate_wave(
     if requires and report and not problems:
         no_op = report.get("no_op_reason")
         if not (isinstance(no_op, str) and no_op.strip()):
-            changes = changed_files(cwd)
-            if not changes:
-                problems.append("no files changed in the working tree")
+            if baseline is None:
+                problems.append("no baseline snapshot for the change check")
+            else:
+                changes = changed_files(cwd, baseline)
+                if not changes:
+                    problems.append("no files changed since the wave snapshot")
 
-    decision = _decide(problems, attempt, max_retries)
+    failures = report.get("failures") if isinstance(report.get("failures"), list) else []
+    issues = report.get("issues") if isinstance(report.get("issues"), list) else []
+
+    if phase == "review" and report and not structural:
+        if _quality_problems(phase, report) or report.get("approved") is not True:
+            if not problems:
+                problems.append("review is not approved")
+            decision = "revise"
+        else:
+            decision = "proceed"
+    elif phase == "verify" and report and not structural:
+        if report.get("status") == "fail" or _command_exit_failures(report):
+            if report.get("status") == "fail" and not problems:
+                problems.append("verification status is fail")
+            decision = "revise"
+        else:
+            decision = "proceed"
+    else:
+        decision = _decide(problems, attempt, max_retries)
+
     return {
         "decision": decision,
         "phase": phase,
@@ -190,6 +333,274 @@ def evaluate_wave(
         "attempt": attempt,
         "max_retries": max_retries,
         "changed_files": changes,
+        "failures": failures,
+        "issues": issues,
+    }
+
+
+def start_wave(
+    task_id: str,
+    phase: str,
+    wave: str,
+    children: List[str],
+    cwd: str = ".",
+    output_dir: str = OUTPUT_DIR,
+) -> Dict[str, Any]:
+    """Record expected children and the pre-wave project snapshot."""
+    if phase not in PHASES:
+        raise ValueError(f"unknown phase {phase!r}")
+    if not children:
+        raise ValueError("a wave needs at least one --child")
+    unique: List[str] = []
+    for child in children:
+        if child not in unique:
+            unique.append(child)
+
+    root = Path(cwd).resolve()
+    manifest: Dict[str, Any] = {
+        "task_id": task_id,
+        "phase": phase,
+        "wave": wave,
+        "children": unique,
+        "started_at": _now(),
+        "cwd": str(root),
+        "snapshot": snapshot_tree(str(root)),
+    }
+    _write_json(_manifest_path(_task_dir(output_dir, task_id), phase, wave), manifest)
+    return manifest
+
+
+def load_manifest(
+    task_id: str,
+    phase: str,
+    wave: str,
+    output_dir: str = OUTPUT_DIR,
+) -> Dict[str, Any]:
+    path = _manifest_path(_task_dir(output_dir, task_id), phase, wave)
+    manifest = _read_json(path)
+    if manifest is None:
+        raise FileNotFoundError(f"no wave manifest at {path}")
+    return manifest
+
+
+def _child_report(
+    task_dir: Path, phase: str, child_id: str
+) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    path = report_path(task_dir, phase, child_id)
+    if not path.is_file():
+        return None, ["report file is missing"]
+    text = path.read_text(encoding="utf-8")
+    report = extract_json(text)
+    if report is None:
+        return None, ["no JSON report found"]
+    problems: List[str] = []
+    if len(text.strip()) < MIN_REPORT_CHARS:
+        problems.append("report is too short to be useful")
+    problems.extend(_structural_problems(phase, report))
+    return report, problems
+
+
+def evaluate_wave_manifest(
+    manifest: Dict[str, Any],
+    task_dir: Path,
+    cwd: Optional[str] = None,
+    check_quality: bool = True,
+) -> Dict[str, Any]:
+    """Check all expected child reports and the wave's real file changes."""
+    phase = str(manifest.get("phase"))
+    wave = manifest.get("wave")
+    children = manifest.get("children") or []
+    missing: List[str] = []
+    invalid: Dict[str, List[str]] = {}
+    reports: Dict[str, Dict[str, Any]] = {}
+
+    for child in children:
+        report, problems = _child_report(task_dir, phase, str(child))
+        if problems:
+            invalid[str(child)] = problems
+            missing.append(str(child))
+        elif report is not None:
+            reports[str(child)] = report
+
+    if missing:
+        details = [f"{child}: {', '.join(invalid.get(child, ['missing report']))}" for child in missing]
+        return {
+            "decision": "wait",
+            "phase": phase,
+            "wave": wave,
+            "missing": missing,
+            "invalid": invalid,
+            "problems": details,
+            "changed_files": [],
+        }
+
+    if check_quality:
+        revise: List[str] = []
+        problems: List[str] = []
+        failures: List[Any] = []
+        for child, report in reports.items():
+            quality = _quality_problems(phase, report)
+            if phase == "review" and (quality or report.get("approved") is not True):
+                if not quality:
+                    quality = ["review is not approved"]
+                revise.append(child)
+                problems.extend(f"{child}: {item}" for item in quality)
+                issues = report.get("issues")
+                if isinstance(issues, list):
+                    problems.extend(
+                        f"{child}: issue: {issue}" for issue in issues if isinstance(issue, str)
+                    )
+            elif phase == "verify":
+                command_failures = _command_exit_failures(report)
+                if report.get("status") == "fail" or command_failures:
+                    revise.append(child)
+                    if report.get("status") == "fail":
+                        problems.append(f"{child}: verification status is fail")
+                    problems.extend(f"{child}: {item}" for item in command_failures)
+                    if isinstance(report.get("failures"), list):
+                        failures.extend(report["failures"])
+        if revise:
+            return {
+                "decision": "revise",
+                "phase": phase,
+                "wave": wave,
+                "missing": [],
+                "invalid": {},
+                "revise": revise,
+                "problems": problems,
+                "failures": failures,
+                "changed_files": [],
+            }
+
+    changes: List[str] = []
+    requires = CONTRACTS.get(phase, {}).get("require_changes", False)
+    if requires:
+        wave_cwd = cwd or manifest.get("cwd") or "."
+        baseline = manifest.get("snapshot")
+        if not isinstance(baseline, dict):
+            baseline = {}
+        changes = changed_files(str(wave_cwd), baseline)
+        no_op = False
+        if phase == "optimize":
+            no_op = all(
+                isinstance(report.get("no_op_reason"), str)
+                and bool(report["no_op_reason"].strip())
+                for report in reports.values()
+            )
+        if not changes and not no_op:
+            return {
+                "decision": "retry",
+                "phase": phase,
+                "wave": wave,
+                "missing": [],
+                "invalid": {},
+                "problems": ["no files changed since the wave snapshot"],
+                "changed_files": [],
+            }
+
+    return {
+        "decision": "proceed",
+        "phase": phase,
+        "wave": wave,
+        "missing": [],
+        "invalid": {},
+        "problems": [],
+        "changed_files": changes,
+    }
+
+
+def _load_manifests(task_dir: Path) -> List[Tuple[Dict[str, Any], Path]]:
+    root = task_dir / "waves"
+    manifests: List[Tuple[Dict[str, Any], Path]] = []
+    if not root.exists():
+        return manifests
+    for path in sorted(root.rglob("*.json")):
+        manifest = _read_json(path)
+        if manifest is not None and manifest.get("phase") in PHASES:
+            manifests.append((manifest, path))
+    return manifests
+
+
+def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any]:
+    """Return ok only when the whole run really is finished."""
+    task_dir = _task_dir(output_dir, task_id)
+    problems: List[str] = []
+
+    state = _read_json(task_dir / "state.json")
+    if state is None:
+        problems.append(f"no checkpoint at {task_dir / 'state.json'}")
+        phases: Dict[str, Any] = {}
+    else:
+        phases = state.get("phases") or {}
+        for phase in PHASES:
+            status = (phases.get(phase) or {}).get("status")
+            if status != "done":
+                problems.append(f"phase {phase} is {status or 'missing'}, expected done")
+
+    manifests = _load_manifests(task_dir)
+    if not manifests:
+        problems.append("no wave manifests found")
+    by_phase: Dict[str, List[Tuple[Dict[str, Any], Path]]] = {}
+    for manifest, path in manifests:
+        by_phase.setdefault(str(manifest.get("phase")), []).append((manifest, path))
+
+    for phase in PHASES:
+        if phase not in by_phase:
+            problems.append(f"no wave manifest for phase {phase}")
+
+    for manifest, path in manifests:
+        result = evaluate_wave_manifest(manifest, task_dir, check_quality=False)
+        if result["decision"] != "proceed":
+            reason = ", ".join(result.get("problems") or [])
+            problems.append(
+                f"wave {manifest.get('phase')}/{manifest.get('wave')} is not complete: {reason}"
+            )
+
+    verify_waves = by_phase.get("verify") or []
+    if verify_waves:
+        last_manifest, last_path = max(
+            verify_waves,
+            key=lambda item: (str(item[0].get("started_at") or ""), str(item[1])),
+        )
+        for child in last_manifest.get("children") or []:
+            report, report_problems = _child_report(task_dir, "verify", str(child))
+            if report_problems:
+                problems.append(
+                    f"last verify report {child} is invalid: {', '.join(report_problems)}"
+                )
+                continue
+            assert report is not None
+            if report.get("status") != "pass":
+                problems.append(
+                    f"last verify report {child} has status {report.get('status')!r}, expected 'pass'"
+                )
+            command_failures = _command_exit_failures(report)
+            if command_failures:
+                problems.extend(f"last verify {child}: {item}" for item in command_failures)
+
+    acceptance_waves = by_phase.get("acceptance") or []
+    if acceptance_waves:
+        last_manifest, last_path = max(
+            acceptance_waves,
+            key=lambda item: (str(item[0].get("started_at") or ""), str(item[1])),
+        )
+        for child in last_manifest.get("children") or []:
+            report, report_problems = _child_report(task_dir, "acceptance", str(child))
+            if report_problems:
+                problems.append(
+                    f"last acceptance report {child} is invalid: {', '.join(report_problems)}"
+                )
+                continue
+            assert report is not None
+            if report.get("done") is not True:
+                problems.append(f"last acceptance report {child} is not done")
+
+    return {
+        "ok": not problems,
+        "status": "OK" if not problems else "NOT OK",
+        "task_id": task_id,
+        "problems": problems,
+        "waves": len(manifests),
     }
 
 
@@ -239,6 +650,24 @@ def _read_report(args: argparse.Namespace) -> str:
     raise ValueError("provide --report-file or --report")
 
 
+def _baseline_for(args: argparse.Namespace) -> Optional[Dict[str, str]]:
+    if getattr(args, "snapshot_file", None):
+        data = _read_json(Path(args.snapshot_file))
+        if data is None:
+            raise ValueError(f"cannot read snapshot file {args.snapshot_file}")
+        return data
+    if getattr(args, "task_id", None):
+        manifest = load_manifest(
+            args.task_id,
+            args.phase,
+            getattr(args, "wave", "default"),
+            args.output_dir,
+        )
+        snapshot = manifest.get("snapshot")
+        return snapshot if isinstance(snapshot, dict) else None
+    return None
+
+
 def _cmd_wave(args: argparse.Namespace) -> int:
     payload = evaluate_wave(
         args.phase,
@@ -247,9 +676,49 @@ def _cmd_wave(args: argparse.Namespace) -> int:
         max_retries=args.max_retries,
         require_changes=args.require_changes,
         cwd=args.cwd,
+        baseline=_baseline_for(args),
     )
     print(json.dumps(payload, indent=2))
     return 0
+
+
+def _cmd_wave_start(args: argparse.Namespace) -> int:
+    manifest = start_wave(
+        args.task_id,
+        args.phase,
+        args.wave,
+        args.child,
+        cwd=args.cwd,
+        output_dir=args.output_dir,
+    )
+    summary = {
+        "task_id": manifest["task_id"],
+        "phase": manifest["phase"],
+        "wave": manifest["wave"],
+        "children": manifest["children"],
+        "snapshot_files": len(manifest["snapshot"]),
+        "manifest": str(_manifest_path(_task_dir(args.output_dir, args.task_id), args.phase, args.wave)),
+    }
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+def _cmd_wave_check(args: argparse.Namespace) -> int:
+    manifest = load_manifest(args.task_id, args.phase, args.wave, args.output_dir)
+    payload = evaluate_wave_manifest(
+        manifest,
+        _task_dir(args.output_dir, args.task_id),
+        cwd=args.cwd,
+    )
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
+def _cmd_finish(args: argparse.Namespace) -> int:
+    payload = evaluate_finish(args.task_id, args.output_dir)
+    print(json.dumps(payload, indent=2))
+    print("OK" if payload["ok"] else "NOT OK")
+    return 0 if payload["ok"] else 1
 
 
 def _cmd_accept(args: argparse.Namespace) -> int:
@@ -266,6 +735,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Guardrails for the multi-agent pipeline")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    wave_start = sub.add_parser("wave-start", help="record a wave's expected children and snapshot")
+    wave_start.add_argument("--task-id", required=True)
+    wave_start.add_argument("--phase", required=True, choices=PHASES)
+    wave_start.add_argument("--wave", default="default")
+    wave_start.add_argument("--child", action="append", required=True, help="expected child id (repeatable)")
+    wave_start.add_argument("--cwd", default=".")
+    wave_start.add_argument("--output-dir", default=OUTPUT_DIR)
+    wave_start.set_defaults(func=_cmd_wave_start)
+
+    wave_check = sub.add_parser("wave-check", help="wait for all expected reports, then check the wave")
+    wave_check.add_argument("--task-id", required=True)
+    wave_check.add_argument("--phase", required=True, choices=PHASES)
+    wave_check.add_argument("--wave", default="default")
+    wave_check.add_argument("--cwd", default=None)
+    wave_check.add_argument("--output-dir", default=OUTPUT_DIR)
+    wave_check.set_defaults(func=_cmd_wave_check)
+
     wave = sub.add_parser("wave", help="validate the report of one phase")
     wave.add_argument("--phase", required=True, choices=PHASES)
     wave.add_argument("--report-file", default=None)
@@ -275,6 +761,10 @@ def build_parser() -> argparse.ArgumentParser:
     wave.add_argument("--require-changes", dest="require_changes", action="store_true", default=None)
     wave.add_argument("--no-require-changes", dest="require_changes", action="store_false")
     wave.add_argument("--cwd", default=".")
+    wave.add_argument("--snapshot-file", default=None)
+    wave.add_argument("--task-id", default=None)
+    wave.add_argument("--wave", default="default")
+    wave.add_argument("--output-dir", default=OUTPUT_DIR)
     wave.set_defaults(func=_cmd_wave)
 
     accept = sub.add_parser("accept", help="validate the acceptance report")
@@ -283,6 +773,11 @@ def build_parser() -> argparse.ArgumentParser:
     accept.add_argument("--round", type=int, default=1)
     accept.add_argument("--max-rounds", type=int, default=2)
     accept.set_defaults(func=_cmd_accept)
+
+    finish = sub.add_parser("finish", help="refuse to finish unless the whole run is complete")
+    finish.add_argument("--task-id", required=True)
+    finish.add_argument("--output-dir", default=OUTPUT_DIR)
+    finish.set_defaults(func=_cmd_finish)
 
     return parser
 

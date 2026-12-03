@@ -73,20 +73,23 @@ The specialists are:
 3. **Implement** - Launch one `worker` per subtask in a single step so they run
    in parallel. Wait for all reports.
 4. **Review** - Launch one `critic` per implemented subtask in a single step.
-   If every critic approved with an overall score of 8.0 or higher, continue.
-   Otherwise launch the affected `worker` again with the critic feedback and
-   review again, for at most 2 refinement rounds.
+   A review is approved only when `approved` is true, `overall_score` is at
+   least 8.0 and there is no `high` severity issue. Otherwise send the issues
+   to the affected `worker`, then review again, for at most 2 refinement rounds.
 5. **Optimize** - Launch the `optimizer` on the reviewed implementation.
-6. **Verify** - Launch the `tester` on the optimized project. If it reports
-   `fail`, send the failures to the `worker`(s) that own the affected files and
-   re-run the `tester`, for at most 2 fix rounds. Never aggregate on a failing
-   build.
+6. **Verify** - Launch the `tester` on the optimized project. A `fail` status,
+   or a command with a non-zero exit, must go back to the `worker`(s) that own
+   the affected files and the `tester` runs again, for at most 2 fix rounds.
+   Never aggregate on a failing build.
 7. **Aggregate** - Launch the `aggregator` with the verified result. It
    integrates the code, runs the tests once more and writes the documentation.
 8. **Accept** - Launch the `acceptor` with the original request, the plan and
    the final project. If it returns `done: false`, re-run the routed phase and
    every phase after it, then re-verify, re-aggregate and re-accept, for at most
    2 rounds. Never report success while `done` is false.
+9. **Finish** - Run `guard.py finish`. Say "done" only when it prints `OK` and
+   exits 0. If it prints `NOT OK`, report the listed gaps instead of claiming
+   success.
 
 ## Rules
 
@@ -97,17 +100,14 @@ The specialists are:
   inline, so you keep control and can start the next phase in the same turn.
 - Never end your turn to "wait" for a wave. When a wave's reports come back,
   immediately launch the next phase. Keep going until the pipeline is finished.
-- If a child returns an error or an empty report, re-run that child once with a
-  sharper prompt before moving on.
+- Do not do the specialists' work yourself. You may only run the helper scripts,
+  inspect reports and route work. Implementation, review, testing, integration
+  and acceptance belong to the specialist agents.
 - Give every `subagent` call a short `description` and a complete `prompt`.
   The prompt must contain the subtask, the plan, the research findings, the
   interfaces to respect, and any critic feedback.
 - Respect the plan's dependencies. Subtasks that depend on another subtask
   run in a later wave.
-- Do not mark a phase done while the `tester` reports `fail`. Report the failing
-  command and the files that own it, then route the fix to a `worker`.
-- Run every wave through the guardrail below. A child that returns no valid
-  report, or that changes no files for a code phase, has not done its job.
 - Keep the request's language and the project's existing conventions.
 - Report progress to the user in one short line per phase.
 
@@ -138,7 +138,9 @@ The pipeline must survive an interruption. Keep one checkpoint per request:
    python <skill>/scripts/state.py show --task-id <id>
    ```
 
-4. Never re-run a phase marked `done`.
+4. Never re-run a phase marked `done` from a previous run. A phase that is
+   re-opened by the acceptance loop or a failed verify is a new wave of that
+   phase, not a repeat of the old wave; record it with a new wave name.
 
 `<skill>` is the base directory reported when the skill is loaded. If the helper
 is missing, read and write `.opencode/multi_agent_output/<id>/state.json`
@@ -149,28 +151,48 @@ directly using the same schema.
 Never trust a child's "I'm done". Every wave must prove it did its job before
 you advance to the next one.
 
-1. Ask each child to finish with its JSON contract (`planner`: `subtasks`;
-   `worker`: `files`; `critic`: `approved`/`overall_score`; `optimizer`:
-   `optimizations`; `tester`: `status`/`commands`; `aggregator`:
-   `project_structure`; `acceptor`: `done`).
-2. Write the child's final message to
-   `.opencode/multi_agent_output/<id>/reports/<phase>.json` and validate it:
+1. **Before launching a wave**, record its expected children. This also takes
+   the before-wave hash snapshot used for the real file-change check:
 
    ```bash
-   python <skill>/scripts/guard.py wave --phase <phase> \
-     --report-file <report> --attempt <n> --max-retries 2
+   python <skill>/scripts/guard.py wave-start --task-id <id> --phase <phase> \
+     --wave <wave-name> --child <child-id> --child <child-id>
    ```
 
-3. Act on the `decision` field:
-   - `proceed` - checkpoint the phase `done` and move on.
-   - `retry` - re-run the SAME agent with a sharper prompt that includes the
-     guard's `problems`, after checkpointing the phase `failed`. This is the
-     loop for a wave that did not generate code or did not do its work.
-   - `escalate` - stop retrying. Fix the gap yourself or report the phase as
-     blocked. Never mark a blocked phase `done`.
+2. Ask each child to finish with its JSON contract (`planner`: `subtasks`;
+   `worker`: `files`; `critic`: `approved`/`overall_score`; `optimizer`:
+   `optimizations`; `tester`: `status`/`commands`; `aggregator`:
+   `project_structure`; `acceptor`: `done`). Save each child's final message to
+   `.opencode/multi_agent_output/<id>/reports/<phase>/<child_id>.json`.
 
-A code phase (`implement`, `optimize`) that returns a report but changes no
-files is a `retry`. A `tester` report with no commands is a `retry`.
+3. **After the wave**, check every expected report:
+
+   ```bash
+   python <skill>/scripts/guard.py wave-check --task-id <id> --phase <phase> \
+     --wave <wave-name>
+   ```
+
+4. Act on the `decision` field:
+   - `wait` - do NOT advance. The `missing` list names children whose report is
+     absent, empty, errored, timed out or invalid (and any invalid report is
+     also described under `invalid`). Treat every one of those as missing.
+     Re-run only the missing child ids, save their reports, then run
+     `wave-check` again for the same wave. Repeat until it is no longer `wait`.
+   - `retry` - the reports exist but a code wave (`implement`, `optimize`)
+     changed no files since its snapshot. Re-run a fresh wave of the affected
+     children (new `wave-start` with a new wave name) with the guard's
+     `problems`, then check it again.
+   - `revise` - a review is below the 8.0 threshold, is not approved, or has a
+     high severity issue; or a verify failed or had a non-zero command exit.
+     Send the `problems`/`failures` to the owning `worker`, then run that phase
+     again as a new wave. Never advance a failing verify to aggregation.
+   - `proceed` - checkpoint the phase `done` and move on.
+   - `escalate` - stop retrying. Report the phase as blocked. Never mark a
+     blocked phase `done`.
+
+5. A single report can also be checked with `guard.py wave`; pass the same
+   `--task-id`, `--phase` and `--wave` so it can use the before-wave snapshot.
+   A code phase that changes no files is a `retry`, not a success.
 
 ### Acceptance loop
 
@@ -181,15 +203,26 @@ python <skill>/scripts/guard.py accept --report-file <report> \
   --round <n> --max-rounds 2
 ```
 
-- `proceed` - the request is satisfied; summarise and finish.
+- `proceed` - the request is satisfied; continue to `finish`.
 - `loop` - the report names a `route` (a phase) and `missing` items. Checkpoint
   `acceptance` as `failed`, re-run the routed phase and every phase after it,
   then re-run `verify`, `aggregate` and `acceptance`.
 - `escalate` - report the remaining gaps to the user instead of claiming
   success.
 
-This is the end-of-pipeline loop: if the work is not done, it goes back to the
-phase that can fix it. Never finish while acceptance is `loop` or `escalate`.
+Never finish while acceptance is `loop` or `escalate`.
+
+### Finish gate
+
+Only after acceptance returns `proceed`, run:
+
+```bash
+python <skill>/scripts/guard.py finish --task-id <id>
+```
+
+It exits non-zero (and prints `NOT OK`) unless every phase is `done`, every wave
+is complete, the last verify is `pass` with all command exits zero, and the last
+acceptance is `done: true`. Say "done" only after it prints `OK`.
 
 ## Delivery
 
@@ -197,16 +230,19 @@ By default the assembled project stays in the working tree. When the request
 asks for a pull request (or the `/pr` command is used), ship the accepted
 result instead:
 
-1. Create the branch `multi-agent/<task_id>` off the current base branch.
-2. Commit the assembled project with a descriptive message.
-3. Push the branch and open a PR with `gh pr create`.
-4. Put the request, the phase summary and the verification result in the PR
+1. Run the acceptance loop and then `guard.py finish`; do not ship unless it
+   prints `OK`.
+2. Create the branch `multi-agent/<task_id>` off the current base branch.
+3. Commit the assembled project with a descriptive message.
+4. Push the branch and open a PR with `gh pr create`.
+5. Put the request, the phase summary and the verification result in the PR
    body, then report the PR URL.
 
 Use the helper when it is available:
 
 ```bash
-python <skill>/scripts/ship.py --task-id <id> --title "<short title>"
+python <skill>/scripts/ship.py --task-id <id> --title "<short title>" \
+  --verification "<result>"
 ```
 
 Never push directly to `main`. Never open a PR when verification failed or when
