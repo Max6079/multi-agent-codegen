@@ -100,16 +100,27 @@ refreshes once per second while it is open.
 
 ## Guardrails
 
-Every wave is validated before the pipeline advances:
+Every wave records its expected children before it starts:
 
-- the child must return its JSON contract (non-empty),
-- `implement` and `optimize` must actually change files,
-- `tester` must have run commands.
+```bash
+python scripts/guard.py wave-start --task-id <id> --phase implement \
+  --wave w1 --child <child-id> --child <child-id>
+```
 
-`scripts/guard.py wave` turns a bad report into `retry` (re-run the same agent,
-up to 2 times) or `escalate`. `scripts/guard.py accept` drives the end-of-run
-loop: `proceed`, `loop` (route back to a phase) or `escalate`. A run never
-reports success while acceptance is `loop` or `escalate`.
+Each child's final message is saved to `reports/<phase>/<child_id>.json`, and
+`python scripts/guard.py wave-check --task-id <id> --phase implement --wave w1`
+waits (`wait`, with the missing ids) until every expected report exists and is
+valid. `implement` and `optimize` must also change real files, measured against
+the hash snapshot `wave-start` took before the wave. `wave` and `wave-check`
+enforce the review threshold (8.0, no high severity issue) and the verify gate;
+a failed verify returns `revise` so the failures go back to a worker.
+
+`scripts/guard.py accept` drives the end-of-run loop: `proceed`, `loop` (route
+back to a phase) or `escalate`. Before reporting success the orchestrator runs
+`python scripts/guard.py finish --task-id <id>`, which prints `OK` and exits 0
+only when every phase is done, every wave is complete, the last verify passed
+with all command exits zero, and the last acceptance is done. A run never
+reports success while acceptance is `loop`/`escalate` or `finish` is `NOT OK`.
 
 ## Checkpoints and resume
 
@@ -125,7 +136,9 @@ python scripts/state.py list
 ```
 
 Resume an interrupted run with `/multi_agent_codegen:resume <task_id>`; the
-orchestrator starts at `next_phase` and never re-runs a phase marked `done`.
+orchestrator starts at `next_phase` and does not re-run a phase that was already
+`done` in the interrupted run. A phase re-opened by the acceptance loop or a
+failed verify is recorded as a new wave, not as a repeat of the old one.
 
 ## Rules
 

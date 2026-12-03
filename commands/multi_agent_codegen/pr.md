@@ -7,7 +7,8 @@ Run the full multi-agent pipeline for `$ARGUMENTS`, then ship the result as a
 pull request.
 
 1. Pick an 8-character task id and checkpoint the run as usual.
-2. Run every phase through `aggregate`. Do not ship if `verify` reports `fail`.
+2. Run every phase through `acceptance`. Do not ship if `verify` reports `fail`
+   and do not ship unless `scripts/guard.py finish` prints `OK`.
 3. Create the branch, commit, push and open the PR with the skill helper:
 
    ```bash

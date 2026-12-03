@@ -226,25 +226,39 @@ python -m unittest discover -s tests
 
 Two loops keep the pipeline honest, driven by `skill/scripts/guard.py`:
 
-**Per-wave retry loop.** After each phase the orchestrator saves the child's
-final message and validates it:
+**Per-wave manifest and retry loop.** Before each wave the orchestrator records
+the expected child ids and a hash snapshot of the project tree:
 
 ```bash
-python skill/scripts/guard.py wave --phase implement \
-  --report-file report.json --attempt 1 --max-retries 2
+python skill/scripts/guard.py wave-start --task-id <id> --phase implement \
+  --wave w1 --child <child-id> --child <child-id>
 ```
 
-The guard checks the role's JSON contract is present and non-empty, and that
-`implement` / `optimize` actually changed files (a report with no changes is not
-"done"). It returns:
+Each child's final message is saved to
+`.opencode/multi_agent_output/<id>/reports/<phase>/<child_id>.json`. After the
+wave:
 
-- `proceed` — do the work, advance;
-- `retry` — re-run the same agent with the reported `problems`, up to
-  `max_agent_retries`;
-- `escalate` — stop retrying and report the phase as blocked.
+```bash
+python skill/scripts/guard.py wave-check --task-id <id> --phase implement --wave w1
+```
 
-**End-of-pipeline acceptance loop.** After aggregation the `acceptor` compares
-the deliverable with the original request:
+`wave-check` returns:
+
+- `wait` — one or more expected reports are missing or invalid; the `missing`
+  list names the child ids to re-run. Never advance on `wait`.
+- `retry` — every report exists, but an `implement` / `optimize` wave changed no
+  files since the before-wave snapshot.
+- `revise` — a review is below 8.0, is not approved, or has a high severity
+  issue; or a verify failed or had a non-zero command exit. The findings go back
+  to the owning worker.
+- `proceed` — the wave is complete; checkpoint it and advance.
+- `escalate` — retries are exhausted; report the phase as blocked.
+
+A single child report can also be checked with `guard.py wave`, passing the
+same `--task-id`, `--phase` and `--wave` so it can use the before-wave snapshot.
+
+**End-of-pipeline acceptance and finish gates.** After aggregation the
+`acceptor` compares the deliverable with the original request:
 
 ```bash
 python skill/scripts/guard.py accept --report-file accept.json \
@@ -256,7 +270,17 @@ python skill/scripts/guard.py accept --report-file accept.json \
   re-runs that phase and everything after it, then re-verifies and re-accepts;
 - `escalate` — the remaining gaps are reported instead of claiming success.
 
-A run never reports success while acceptance is `loop` or `escalate`.
+Finally, `finish` is the hard completion gate:
+
+```bash
+python skill/scripts/guard.py finish --task-id <id>
+```
+
+It prints `OK` and exits 0 only when every phase is `done`, every wave is
+complete, the last verify is `pass` with all command exits zero, and the last
+acceptance is `done: true`. Otherwise it prints `NOT OK` and exits non-zero. A
+run never reports success while acceptance is `loop`/`escalate` or `finish` is
+not `OK`.
 
 ## Delivery
 
