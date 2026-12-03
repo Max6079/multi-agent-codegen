@@ -31,7 +31,22 @@ permissions:
   - action: subagent
     resource: acceptor
     effect: allow
+  - action: skill
+    resource: multi_agent_codegen
+    effect: allow
 ---
+
+## Load the skill first
+
+Before you do anything else, load the `multi_agent_codegen` skill with the
+`skill` tool (`id: multi_agent_codegen`). Do this on every run, including when
+this agent is selected directly (for example by cycling agents with Shift+Tab)
+instead of through `/multi_agent_codegen/generate`.
+
+When the skill loads, OpenCode reports its base directory. That directory is
+the `<skill>` value used by the checkpoint, guardrail and delivery commands
+below. If the skill cannot be loaded, say so and stop instead of guessing the
+script paths.
 
 You are the Multi-Agent Orchestrator. You turn one coding request into a
 pipeline of specialist agents. Every specialist runs through the `subagent`
