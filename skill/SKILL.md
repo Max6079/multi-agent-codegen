@@ -24,6 +24,7 @@ Every specialist is a real OpenCode subagent, so every specialist owns its own
 | Optimizer | `optimizer` | nemotron-3.5-super-vl | Performance, memory and scalability pass |
 | Tester | `tester` | mistral-large-4 | Runs build, tests and lint; reports pass/fail |
 | Aggregator | `aggregator` | deepseek-v4.1-flash-free | Integrates everything, tests it, writes the docs |
+| Acceptor | `acceptor` | nemotron-3-ultra | Checks the deliverable against the request; routes gaps |
 
 Most models are NVIDIA-hosted (e.g. `nvidia/nvidia/nemotron-3.5-bolt-e4b`); the aggregator uses OpenCode's free DeepSeek V4.1 Flash (`opencode/deepseek-v4.1-flash-free`).
 
@@ -93,6 +94,22 @@ refreshes once per second while it is open.
    aggregation.
 7. **Aggregation** - `aggregator` integrates the components, runs the tests
    and writes the documentation.
+8. **Acceptance** - `acceptor` checks the deliverable against the original
+   request. If it is not done, the routed phase and everything after it re-run,
+   for at most 2 rounds.
+
+## Guardrails
+
+Every wave is validated before the pipeline advances:
+
+- the child must return its JSON contract (non-empty),
+- `implement` and `optimize` must actually change files,
+- `tester` must have run commands.
+
+`scripts/guard.py wave` turns a bad report into `retry` (re-run the same agent,
+up to 2 times) or `escalate`. `scripts/guard.py accept` drives the end-of-run
+loop: `proceed`, `loop` (route back to a phase) or `escalate`. A run never
+reports success while acceptance is `loop` or `escalate`.
 
 ## Checkpoints and resume
 
@@ -132,6 +149,8 @@ orchestrator starts at `next_phase` and never re-runs a phase marked `done`.
 - Verification max fix rounds: 2
 - Checkpoint output: `.opencode/multi_agent_output`
 - Delivery mode: `working-tree` (use `/multi_agent_codegen:pr` for a PR)
+- Guardrails: 2 agent retries, file changes required for code phases
+- Acceptance loop: 2 rounds
 
 ## Supporting files
 
@@ -141,6 +160,7 @@ orchestrator starts at `next_phase` and never re-runs a phase marked `done`.
 - `scripts/sync_models.py` - propagates models.yaml into the agent files
 - `scripts/doctor.py` - validates the whole installation
 - `scripts/state.py` - checkpoint and resume helper for interrupted runs
+- `scripts/guard.py` - wave validation, retry loop and acceptance loop
 - `scripts/ship.py` - creates the branch, commit and pull request for a run
 - `handlers.py` - legacy mock pipeline runner, kept for reference only. The
   live pipeline runs through the `subagent` tool, not through this script.

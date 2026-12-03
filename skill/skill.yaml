@@ -1,5 +1,5 @@
 name: "multi_agent_codegen"
-version: "1.1.0"
+version: "1.2.0"
 description: "Multi-agent code generation system with parallel fan-out/fan-in, iterative refinement, a verification gate and resumable checkpoints"
 author: "Max6079"
 
@@ -118,6 +118,22 @@ subagents:
 
       Ensure everything works together seamlessly. Produce deliverable artifacts.
 
+  - name: "acceptor"
+    description: "Acceptance Reviewer - checks the deliverable against the original request"
+    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    temperature: 0.0
+    max_tokens: 4096
+    tools: ["read", "grep", "glob", "shell"]
+    system_prompt: |
+      You are the Acceptance Reviewer. Your job is to:
+      1. Compare the assembled deliverable with the original request and plan
+      2. Check every requested capability exists and is wired up
+      3. Check the tests cover the requested behaviour
+      4. Name concrete missing items and the phase that should fix each
+      5. Output a structured done/missing/route report as JSON
+
+      Be strict. A documented feature that is not implemented is missing.
+
 # Commands for the skill
 commands:
   - name: "generate"
@@ -186,6 +202,17 @@ config:
   delivery:
     mode: "working-tree"   # working-tree | pull-request
     base_branch: "main"
+
+  # Guardrails: validate every wave and retry work that was not done
+  guardrails:
+    enabled: true
+    max_agent_retries: 2
+    require_file_changes: true
+
+  # End-of-pipeline acceptance loop
+  acceptance:
+    enabled: true
+    max_rounds: 2
 
   # Output settings
   output:

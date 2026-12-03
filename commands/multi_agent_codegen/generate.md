@@ -10,3 +10,8 @@ $ARGUMENTS
 Launch every specialist with the `subagent` tool, one wave at a time, in the
 foreground, and continue straight from one wave to the next until the whole
 pipeline is done. Do not stop or end the turn between waves.
+
+Run every wave through `scripts/guard.py wave` and finish with the `acceptor`
+plus `scripts/guard.py accept`. Retry a wave that returns no valid report or
+changes no files, and never report success while acceptance is `loop` or
+`escalate`.

@@ -40,6 +40,7 @@ EXPECTED_AGENTS = [
     "optimizer",
     "tester",
     "aggregator",
+    "acceptor",
 ]
 
 EXPECTED_COMMANDS = ["generate", "verify", "resume", "pr", "demo", "list-agents"]

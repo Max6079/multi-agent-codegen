@@ -36,3 +36,19 @@ Finish with a short JSON summary:
 ```
 
 Use measured numbers only when you actually benchmarked them, and say so.
+
+Always finish with a JSON object of this shape:
+
+```json
+{
+  "optimizations": ["Redis caching", "Connection pooling", "Query optimization"],
+  "files": ["src/services.py", "src/cache.py"],
+  "benchmarks": {
+    "before": { "latency_p99": "245ms", "throughput": "120 req/s" },
+    "after": { "latency_p99": "89ms", "throughput": "340 req/s" }
+  }
+}
+```
+
+If no optimization is warranted, set `"optimizations": []` and explain why in
+`"no_op_reason"`. Otherwise `files` must list the files you actually changed.

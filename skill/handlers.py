@@ -38,6 +38,7 @@ class AgentRole(Enum):
     OPTIMIZER = "optimizer"
     TESTER = "tester"
     AGGREGATOR = "aggregator"
+    ACCEPTOR = "acceptor"
 
 
 @dataclass
@@ -114,6 +115,12 @@ async def call_agent(agent_name: str, prompt: str, model: str, temperature: floa
             "failures": [],
             "fixed": [],
             "log_excerpt": ""
+        },
+        "acceptor": {
+            "done": True,
+            "missing": [],
+            "route": None,
+            "notes": "Every requested capability is present and tested."
         },
         "aggregator": {
             "project_structure": {
@@ -373,6 +380,7 @@ def list_agents():
         {"role": "Optimizer", "model": model_for("optimizer"), "workers": 2, "temp": 0.3},
         {"role": "Tester", "model": model_for("tester"), "workers": 1, "temp": 0.1},
         {"role": "Aggregator", "model": model_for("aggregator"), "workers": 1, "temp": 0.2},
+        {"role": "Acceptor", "model": model_for("acceptor"), "workers": 1, "temp": 0.0},
     ]
     
     print("\nConfigured Agents:")

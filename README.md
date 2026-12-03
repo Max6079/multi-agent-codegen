@@ -37,6 +37,9 @@ its own **agent window** you can watch while it works.
    owning `worker` for at most 2 rounds.
 7. **Aggregate** — `aggregator` integrates the code, runs the tests and writes
    the documentation.
+8. **Accept** — `acceptor` checks the deliverable against the original request.
+   If it is not done, the routed phase and everything after it re-run, for at
+   most 2 rounds.
 
 ## Agents
 
@@ -50,6 +53,7 @@ its own **agent window** you can watch while it works.
 | `optimizer` | Performance, memory, scalability | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `tester` | Build, tests and lint gate | `nvidia/mistralai/mistral-large-4-1t-a52b` |
 | `aggregator` | Integrates, tests, writes the docs | `opencode/deepseek-v4.1-flash-free` |
+| `acceptor` | Acceptance gate; routes missing work back | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
 
 Model ids are plain `provider/model` references. Swap them in `agents/*.md`
 and `skill/skill.yaml` to use your own providers.
@@ -70,6 +74,7 @@ skill/                              # copy into your OpenCode skills directory
     sync_models.py
     doctor.py
     state.py
+    guard.py
     ship.py
 agents/                             # copy into ~/.config/opencode/agents
   multi-agent-orchestrator.md
@@ -80,6 +85,7 @@ agents/                             # copy into ~/.config/opencode/agents
   optimizer.md
   tester.md
   aggregator.md
+  acceptor.md
 commands/multi_agent_codegen/       # copy into ~/.config/opencode/commands
   generate.md
   verify.md
@@ -92,6 +98,7 @@ tests/
   test_state.py
   test_ship.py
   test_pipeline_config.py
+  test_guard.py
 plugins/multi-agent-windows/        # optional TUI dashboard (register in cli.json)
   src/tui.tsx
   test/smoke.tsx
@@ -163,6 +170,42 @@ The helper is dependency-free and is covered by `tests/test_state.py`:
 ```bash
 python -m unittest discover -s tests
 ```
+
+## Guardrails
+
+Two loops keep the pipeline honest, driven by `skill/scripts/guard.py`:
+
+**Per-wave retry loop.** After each phase the orchestrator saves the child's
+final message and validates it:
+
+```bash
+python skill/scripts/guard.py wave --phase implement \
+  --report-file report.json --attempt 1 --max-retries 2
+```
+
+The guard checks the role's JSON contract is present and non-empty, and that
+`implement` / `optimize` actually changed files (a report with no changes is not
+"done"). It returns:
+
+- `proceed` — do the work, advance;
+- `retry` — re-run the same agent with the reported `problems`, up to
+  `max_agent_retries`;
+- `escalate` — stop retrying and report the phase as blocked.
+
+**End-of-pipeline acceptance loop.** After aggregation the `acceptor` compares
+the deliverable with the original request:
+
+```bash
+python skill/scripts/guard.py accept --report-file accept.json \
+  --round 1 --max-rounds 2
+```
+
+- `proceed` — the request is satisfied;
+- `loop` — the report names a `route` (phase) and `missing` items; the pipeline
+  re-runs that phase and everything after it, then re-verifies and re-accepts;
+- `escalate` — the remaining gaps are reported instead of claiming success.
+
+A run never reports success while acceptance is `loop` or `escalate`.
 
 ## Delivery
 
