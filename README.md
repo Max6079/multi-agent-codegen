@@ -12,20 +12,71 @@ its own **agent window** you can watch while it works.
 
 ## Pipeline
 
+The pipeline as a UML sequence diagram — fan-out/fan-in, the refinement loop,
+the verification loop and the end-of-run acceptance loop:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant O as Orchestrator
+    participant P as Planner
+    participant R as Researcher
+    participant W as Worker
+    participant C as Critic
+    participant Op as Optimizer
+    participant T as Tester
+    participant A as Aggregator
+    participant Ac as Acceptor
+
+    U->>O: coding request
+    O->>P: plan(request)
+    P-->>O: plan {subtasks, interfaces}
+
+    O->>R: research each subtask (parallel)
+    R-->>O: findings
+
+    O->>W: implement each subtask (parallel)
+    W-->>O: files + tests
+
+    loop refinement (max 2 rounds)
+        O->>C: review(code)
+        C-->>O: {approved, overall_score, issues}
+        alt not approved
+            O->>W: apply critic fixes
+            W-->>O: updated files
+        end
+    end
+
+    O->>Op: optimize(code)
+    Op-->>O: optimized files
+
+    loop verification (max 2 fix rounds)
+        O->>T: build + test + lint
+        T-->>O: {status, commands, failures}
+        alt status = fail
+            O->>W: fix reported failures
+            W-->>O: updated files
+        end
+    end
+
+    O->>A: integrate + document
+    A-->>O: project structure
+
+    loop acceptance (max 2 rounds)
+        O->>Ac: check deliverable vs request
+        Ac-->>O: {done, missing, route}
+        alt done = false
+            O->>W: re-run routed phase
+            W-->>O: updated deliverable
+        end
+    end
+
+    O-->>U: deliverable + summary
 ```
-                 multi-agent-orchestrator
-                           │
-      ┌────────────────────┼────────────────────┐
-      ▼                    ▼                    ▼
-   planner            researchers           (parallel)
-      │                    │
-      └─────────┬──────────┘
-                ▼
-            workers (parallel)  ──▶  critics (parallel)  ──▶  refine (≤2 rounds)
-                │
-                ▼
-            optimizer  ──▶  aggregator  ──▶  deliverable
-```
+
+Each wave is also validated by `skill/scripts/guard.py` before the next phase
+starts; a wave that returns an invalid report or changes no files is retried.
 
 1. **Plan** — `planner` decomposes the request into subtasks and dependencies.
 2. **Research** — one `researcher` per independent subtask, run in parallel.

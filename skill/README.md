@@ -4,59 +4,75 @@ A sophisticated multi-agent code generation system using NVIDIA models, featurin
 
 ## 🏗️ Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    MULTI-AGENT ORCHESTRATOR                      │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-        ┌─────────────────────┼─────────────────────┐
-        ▼                     ▼                     ▼
-┌───────────────┐     ┌───────────────┐     ┌───────────────┐
-│   PLANNER     │     │  RESEARCHER   │     │   (Parallel)  │
-│  (1 agent)    │     │  (3 agents)   │     │               │
-└───────┬───────┘     └───────┬───────┘     └───────────────┘
-        │                     │
-        ▼                     ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    IMPLEMENTATION PHASE                      │
-│  ┌─────────────────────────────────────────────────────┐    │
-│  │  WORKERS (4 parallel)                                │    │
-│  │  ├─ Subtask 1: Data Models                          │    │
-│  │  ├─ Subtask 2: Business Logic                       │    │
-│  │  ├─ Subtask 3: API Endpoints                        │    │
-│  │  └─ Subtask 4: Tests                                │    │
-│  └────────────────────┬────────────────────────────────┘    │
-│                       │                                      │
-│  ┌────────────────────┴────────────────────────────────┐    │
-│  │  CRITICS (3 parallel)                                │    │
-│  │  ├─ Review Subtask 1                                │    │
-│  │  ├─ Review Subtask 2                                │    │
-│  │  └─ Review Subtask 3                                │    │
-│  └────────────────────┬────────────────────────────────┘    │
-│                       │                                      │
-│  ◄─── Iterative Refinement Loop (max 2 iterations) ──────► │
-└───────────────────────┬──────────────────────────────────────┘
-                        │
-                        ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    OPTIMIZATION PHASE                        │
-│  ┌─────────────────────────────────────────────────────┐    │
-│  │  OPTIMIZERS (2 parallel)                            │    │
-│  │  ├─ Performance tuning                              │    │
-│  │  └─ Code quality improvements                       │    │
-│  └────────────────────┬────────────────────────────────┘    │
-└───────────────────────┬──────────────────────────────────────┘
-                        │
-                        ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    AGGREGATION PHASE                         │
-│  ┌─────────────────────────────────────────────────────┐    │
-│  │  AGGREGATOR (1 agent)                               │    │
-│  │  ├─ Integrate all components                        │    │
-│  │  ├─ Generate tests & docs                           │    │
-│  │  └─ Produce final deliverable                       │    │
-│  └─────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────┘
+UML sequence diagram of the pipeline, including the parallel waves, the
+refinement loop, the verification loop and the acceptance loop:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant O as Orchestrator
+    participant P as Planner
+    participant R as Researcher
+    participant W as Worker
+    participant C as Critic
+    participant Op as Optimizer
+    participant T as Tester
+    participant A as Aggregator
+    participant Ac as Acceptor
+
+    U->>O: coding request
+    O->>P: decompose request
+    P-->>O: subtasks + interfaces
+
+    par research wave
+        O->>R: research subtask A
+    and
+        O->>R: research subtask B
+    end
+    R-->>O: findings
+
+    par implementation wave
+        O->>W: implement subtask A
+    and
+        O->>W: implement subtask B
+    end
+    W-->>O: files + unit tests
+
+    loop refinement (max 2 rounds)
+        O->>C: review implementations
+        C-->>O: approved / score / issues
+        alt not approved
+            O->>W: apply critic fixes
+            W-->>O: updated files
+        end
+    end
+
+    O->>Op: optimize
+    Op-->>O: optimized files
+
+    loop verification (max 2 fix rounds)
+        O->>T: build + test + lint
+        T-->>O: status + commands
+        alt status = fail
+            O->>W: fix failures
+            W-->>O: updated files
+        end
+    end
+
+    O->>A: integrate + document
+    A-->>O: project structure
+
+    loop acceptance (max 2 rounds)
+        O->>Ac: check deliverable vs request
+        Ac-->>O: done / missing / route
+        alt done = false
+            O->>W: re-run routed phase
+            W-->>O: updated deliverable
+        end
+    end
+
+    O-->>U: deliverable + summary
 ```
 
 ## 🤖 Agent Roles & Models
@@ -68,7 +84,9 @@ A sophisticated multi-agent code generation system using NVIDIA models, featurin
 | **Worker** | Nemotron 3.5 Bolt E4B | 4 | 0.5 | Parallel code implementation |
 | **Critic** | Mistral Large 4 | 3 | 0.2 | Code review, scoring, feedback |
 | **Optimizer** | Nemotron 3.5 Super VL 120B | 2 | 0.3 | Performance optimization, refactoring |
+| **Tester** | Mistral Large 4 | 1 | 0.1 | Build, test and lint verification gate |
 | **Aggregator** | DeepSeek V4.1 Flash Free (OpenCode) | 1 | 0.2 | Final integration & deliverable creation |
+| **Acceptor** | Nemotron 3 Ultra 550B | 1 | 0.0 | Acceptance gate; routes missing work back |
 
 ## 🔄 Parallel Execution Patterns
 
