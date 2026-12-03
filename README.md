@@ -409,7 +409,16 @@ git commit -m "feat: my change"
 git push -u origin feat/my-change
 gh pr create --fill
 # after CI is green:
-gh pr merge --merge --delete-branch
+gh pr merge --merge
+```
+
+Merged branches stay alive: do **not** pass `--delete-branch` (the repository
+setting `delete_branch_on_merge` is also off), so `feat/my-change` remains on
+`origin` after it lands in `main` and can be referenced, cherry-picked or
+reopened later. Delete a head branch manually only when you really want it gone:
+
+```bash
+git push origin --delete feat/my-change
 ```
 
 ## Notes
