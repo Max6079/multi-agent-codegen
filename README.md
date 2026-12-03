@@ -202,6 +202,19 @@ Restart the TUI (or `/reload`) so the new agents and commands are picked up.
 The orchestrator launches each wave with foreground `subagent` calls so the
 pipeline continues automatically from one phase to the next.
 
+### Running the orchestrator directly (Shift+Tab)
+
+You can also select `multi-agent-orchestrator` as the active agent in the TUI —
+for example by cycling agents with **Shift+Tab** — and type the request there,
+without the `/multi_agent_codegen:generate` command.
+
+In that case the agent loads the `multi_agent_codegen` skill itself before it
+does anything else, so it still gets the pipeline instructions and the
+`<skill>` base directory used by `state.py`, `guard.py` and `ship.py`. The
+orchestrator agent declares an explicit `skill` permission for
+`multi_agent_codegen`; if the skill cannot be loaded it stops and reports the
+problem instead of guessing script paths.
+
 ## Checkpoints and resume
 
 Each run writes `.opencode/multi_agent_output/<task_id>/state.json` after every

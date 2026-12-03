@@ -140,6 +140,12 @@ cp -r .opencode/skill/multi_agent_codegen .opencode/skill/
 /multi_agent_codegen:list-agents
 ```
 
+### Select the Orchestrator Directly
+Cycle to `multi-agent-orchestrator` with **Shift+Tab** and type the request
+there. The agent loads the `multi_agent_codegen` skill itself before it starts,
+so the pipeline runs with the same instructions and script paths as the
+`/multi_agent_codegen:generate` command.
+
 ## ⚙️ Configuration
 
 Edit `.opencode/skill/multi_agent_codegen/skill.yaml` to customize:
