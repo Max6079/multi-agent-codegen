@@ -1,7 +1,7 @@
 ---
 description: Integration Lead - combines all components into final deliverable
 mode: subagent
-model: groq/openai/gpt-oss-20b
+model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
 color: "#7dcfff"
 permissions:
   - action: subagent
