@@ -134,15 +134,15 @@ python skill/scripts/state.py set-mode --task-id <id> --mode feature   # resolve
 
 | Agent | Role | Model |
 |-------|------|-------|
-| `multi-agent-orchestrator` | Runs the pipeline, launches every wave | `groq/openai/gpt-oss-120b` |
+| `multi-agent-orchestrator` | Runs the pipeline, launches every wave | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `planner` | Task decomposition & architecture | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
-| `researcher` | Best practices, libraries, patterns | `groq/openai/gpt-oss-120b` |
+| `researcher` | Best practices, libraries, patterns | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
 | `worker` | Implements the subtasks | `groq/openai/gpt-oss-20b` |
-| `critic` | Reviews, scores and requests fixes | `groq/openai/gpt-oss-120b` |
+| `critic` | Reviews, scores and requests fixes | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
 | `optimizer` | Performance, memory, scalability | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `tester` | Build, tests and lint gate | `groq/openai/gpt-oss-20b` |
 | `aggregator` | Integrates, tests, writes the docs | `groq/openai/gpt-oss-20b` |
-| `acceptor` | Acceptance gate; routes missing work back | `groq/openai/gpt-oss-120b` |
+| `acceptor` | Acceptance gate; routes missing work back | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
 
 Model ids are plain `provider/model` references. Swap them in `agents/*.md`
 and `skill/skill.yaml` to use your own providers.

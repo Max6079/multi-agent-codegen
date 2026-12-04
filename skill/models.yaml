@@ -12,12 +12,12 @@
 # The experimental model (groq/qwen3.8-27b) is not assigned to any production
 # agent and is not mandatory.
 agents:
-  multi-agent-orchestrator: groq/openai/gpt-oss-120b
+  multi-agent-orchestrator: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
   planner: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
-  researcher: groq/openai/gpt-oss-120b
+  researcher: nvidia/nvidia/nemotron-3-ultra-550b-a55b
   worker: groq/openai/gpt-oss-20b
-  critic: groq/openai/gpt-oss-120b
+  critic: nvidia/nvidia/nemotron-3-ultra-550b-a55b
   optimizer: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
   tester: groq/openai/gpt-oss-20b
   aggregator: groq/openai/gpt-oss-20b
-  acceptor: groq/openai/gpt-oss-120b
+  acceptor: nvidia/nvidia/nemotron-3-ultra-550b-a55b
