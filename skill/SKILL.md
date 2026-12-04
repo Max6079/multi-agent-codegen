@@ -18,17 +18,17 @@ Every specialist is a real OpenCode subagent, so every specialist owns its own
 |------|----------|-------|-----|
 | Orchestrator | `multi-agent-orchestrator` | nemotron-3.5-super-vl (nvidia) | Runs the pipeline, launches every wave |
 | Planner | `planner` | nemotron-3.5-super-vl (nvidia) | Decomposes the request into subtasks with dependencies |
-| Researcher | `researcher` | gpt-oss-120b (groq) | Best practices, libraries and patterns per subtask |
+| Researcher | `researcher` | nemotron-3-ultra (nvidia) | Best practices, libraries and patterns per subtask |
 | Worker | `worker` | gpt-oss-20b (groq) | Implements the subtasks in the repository |
-| Critic | `critic` | gpt-oss-120b (groq) | Reviews the implementation, scores it, requests fixes |
+| Critic | `critic` | nemotron-3-ultra (nvidia) | Reviews the implementation, scores it, requests fixes |
 | Optimizer | `optimizer` | nemotron-3.5-super-vl (nvidia) | Performance, memory and scalability pass |
 | Tester | `tester` | gpt-oss-20b (groq) | Runs build, tests and lint; reports pass/fail |
 | Aggregator | `aggregator` | gpt-oss-20b (groq) | Integrates everything, tests it, writes the docs |
-| Acceptor | `acceptor` | gpt-oss-120b (groq) | Checks the deliverable against the request; routes gaps |
+| Acceptor | `acceptor` | nemotron-3-ultra (nvidia) | Checks the deliverable against the request; routes gaps |
 
-Models use a `provider/model` reference: Groq (`groq/openai/gpt-oss-120b`,
-`groq/openai/gpt-oss-20b`) alongside NVIDIA
-(`nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b`). Swap them in
+Models use a `provider/model` reference: Groq (`groq/openai/gpt-oss-20b`)
+alongside NVIDIA (`nvidia/nvidia/nemotron-3-ultra-550b-a55b`,
+`nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b`). Swap them in
 `skill/models.yaml` and re-run `skill/scripts/sync_models.py`.
 
 ## Commands

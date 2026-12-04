@@ -1,7 +1,7 @@
 ---
 description: Technical Researcher - finds best practices, patterns, libraries for subtasks
 mode: subagent
-model: groq/openai/gpt-oss-120b
+model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
 color: "#9d7cd8"
 permissions:
   - action: edit

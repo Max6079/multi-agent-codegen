@@ -23,7 +23,7 @@ subagents:
 
   - name: "researcher"
     description: "Technical Researcher - finds best practices, patterns, libraries for subtasks"
-    model: "groq/openai/gpt-oss-120b"
+    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
     temperature: 0.4
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell", "webfetch", "websearch"]
@@ -56,7 +56,7 @@ subagents:
 
   - name: "critic"
     description: "Senior Code Reviewer - reviews code for correctness, security, performance"
-    model: "groq/openai/gpt-oss-120b"
+    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
     temperature: 0.2
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -120,7 +120,7 @@ subagents:
 
   - name: "acceptor"
     description: "Acceptance Reviewer - checks the deliverable against the original request"
-    model: "groq/openai/gpt-oss-120b"
+    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
     temperature: 0.0
     max_tokens: 4096
     tools: ["read", "grep", "glob", "shell"]
