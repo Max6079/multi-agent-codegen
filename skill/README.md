@@ -130,6 +130,18 @@ cp -r .opencode/skill/multi_agent_codegen .opencode/skill/
 /multi_agent_codegen:generate "Create a REST API for task management with users, projects, and tasks. Include authentication, CRUD operations, and proper error handling."
 ```
 
+### Pick a Task Mode
+```bash
+/multi_agent_codegen:generate --mode new "Create a REST API for task management"
+/multi_agent_codegen:generate --mode feature "Add pagination to GET /tasks"
+/multi_agent_codegen:generate --mode bugfix "Fix the 500 on POST /tasks"
+```
+
+`new` plans 2-6 subtasks, writes full documentation and requires the optimizer
+to change files. `feature` plans 1-4 subtasks and only adds documentation.
+`bugfix` plans 1-2 subtasks, skips the optimizer and leaves the documentation
+alone. `auto` (the default) picks one from the request and the repository.
+
 ### Run Demo
 ```bash
 /multi_agent_codegen:demo

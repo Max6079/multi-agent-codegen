@@ -23,6 +23,11 @@ Compare the assembled deliverable with the original request and the plan.
 Be strict. A feature that is described in the README but not implemented is
 missing. A test that does not exercise the requested behaviour is missing.
 
+The prompt includes a task mode. In `feature` and `bugfix` modes, `done` is true
+only when the change is scoped: no unrelated rewrites, deletions, restructures
+or documentation churn. Report such collateral in `missing` and route it to
+`implement`.
+
 Always finish with a JSON object of this shape:
 
 ```json

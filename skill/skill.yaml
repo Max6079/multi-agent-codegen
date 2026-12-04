@@ -1,6 +1,6 @@
 name: "multi_agent_codegen"
-version: "1.2.0"
-description: "Multi-agent code generation system with parallel fan-out/fan-in, iterative refinement, a verification gate and resumable checkpoints"
+version: "1.3.0"
+description: "Multi-agent code generation system with task modes (new, feature, bugfix), parallel fan-out/fan-in, iterative refinement, a verification gate and resumable checkpoints"
 author: "Max6079"
 
 # Subagents define the specialized roles
@@ -138,8 +138,8 @@ subagents:
 commands:
   - name: "generate"
     description: "Generate code using the multi-agent system"
-    usage: "/multi_agent_codegen:generate <request>"
-    example: "/multi_agent_codegen:generate \"Create a REST API for task management with users, projects, tasks\""
+    usage: "/multi_agent_codegen:generate [--mode auto|new|feature|bugfix] <request>"
+    example: "/multi_agent_codegen:generate --mode bugfix \"Fix the 500 on POST /tasks when title is missing\""
 
   - name: "demo"
     description: "Run a demonstration of the multi-agent system"
@@ -159,7 +159,7 @@ commands:
 
   - name: "pr"
     description: "Run the pipeline and open a pull request with the result"
-    usage: "/multi_agent_codegen:pr <request>"
+    usage: "/multi_agent_codegen:pr [--mode auto|new|feature|bugfix] <request>"
 
   - name: "doctor"
     description: "Check that the installation is complete and consistent"
@@ -200,7 +200,28 @@ config:
   guardrails:
     enabled: true
     max_agent_retries: 2
-    require_file_changes: true
+    require_file_changes: true   # implement always; optimize follows the task mode
+
+  # Task modes: how much process a request gets. `auto` resolves to `new`,
+  # `feature` or `bugfix` from the request and the repository before the run
+  # starts, and is recorded in the checkpoint.
+  task_modes:
+    default: "auto"
+    new:
+      planner_subtasks: [2, 6]
+      optimize: "required"       # must produce measurable changes
+      docs: "full"
+      refinement_iterations: 2
+    feature:
+      planner_subtasks: [1, 4]
+      optimize: "optional"       # may report a no_op_reason
+      docs: "additive"
+      refinement_iterations: 2
+    bugfix:
+      planner_subtasks: [1, 2]
+      optimize: "skip"           # phase is checkpointed as skipped
+      docs: "none"
+      refinement_iterations: 1
 
   # End-of-pipeline acceptance loop
   acceptance:

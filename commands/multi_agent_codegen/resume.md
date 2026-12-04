@@ -8,7 +8,9 @@ Resume the multi-agent pipeline for task `$ARGUMENTS`.
 1. If `$ARGUMENTS` is empty, list available runs with
    `python <skill>/scripts/state.py list` and ask which one to resume.
 2. Read `.opencode/multi_agent_output/$ARGUMENTS/state.json` (or run
-   `python <skill>/scripts/state.py show --task-id $ARGUMENTS`).
+   `python <skill>/scripts/state.py show --task-id $ARGUMENTS`). Keep the
+   checkpoint's `mode` for the rest of the run: it decides whether `optimize`
+   runs, may be a no-op, or is skipped.
 3. Continue from `next_phase`. Do not re-run a phase whose status is `done`
    from the interrupted run. A phase re-opened by the acceptance loop or a
    failed verify is a new wave of that phase, not a repeat of the old one.
