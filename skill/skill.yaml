@@ -200,7 +200,7 @@ config:
   guardrails:
     enabled: true
     max_agent_retries: 2
-    require_file_changes: true   # implement always; optimize follows the task mode
+    require_file_changes: true   # always; a mode never relaxes the change check
 
   # Task modes: how much process a request gets. `auto` resolves to `new`,
   # `feature` or `bugfix` from the request and the repository before the run

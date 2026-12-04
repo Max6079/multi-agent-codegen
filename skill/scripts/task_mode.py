@@ -46,7 +46,9 @@ FALLBACK_MODE = "new"
 
 # Hints that a request is a defect report rather than a new capability. Only
 # strong, unambiguous words are listed: "error" or "issue" alone also show up
-# in feature requests ("add error handling").
+# in feature requests ("add error handling"). Each hint is matched on word
+# boundaries, so "debug", "prefix", "suffix", "fixture" and "5000" do not
+# count as defect reports.
 BUGFIX_HINTS = (
     "bug",
     "bugs",
@@ -60,6 +62,7 @@ BUGFIX_HINTS = (
     "failing",
     "fails",
     "failure",
+    "failures",
     "fix",
     "fixes",
     "fixing",
@@ -70,8 +73,9 @@ BUGFIX_HINTS = (
     "500",
 )
 
-# Per-mode pipeline profile. ``optimize`` is one of ``required``, ``optional``
-# or ``skip``; ``docs`` is ``full``, ``additive`` or ``none``.
+# Per-mode pipeline profile. ``optimize`` is ``run`` or ``skip``,
+# ``optimize_scope`` is ``full``, ``changed`` or ``none``, and ``docs`` is
+# ``full``, ``additive`` or ``none``.
 PROFILES: Dict[str, Dict[str, Any]] = {
     "new": {
         "planner_min_subtasks": 2,
@@ -113,12 +117,25 @@ def normalize_mode(mode: Any) -> str:
     return value
 
 
+def contains_hint(text: str) -> bool:
+    """Whether the text mentions a defect-report hint on a word boundary.
+
+    Plain substring matching would treat "de**bug**", "pre**fix**",
+    "**fix**ture" and "500**0**" as defect reports.
+    """
+    for hint in BUGFIX_HINTS:
+        pattern = r"(?<![A-Za-z0-9])" + re.escape(hint) + r"(?![A-Za-z0-9])"
+        if re.search(pattern, text):
+            return True
+    return False
+
+
 def suggest_mode(request: str, has_sources: bool) -> str:
     """Best-effort mode for ``auto``: new project, bug fix, or feature."""
     if not has_sources:
         return "new"
     text = (request or "").lower()
-    if any(hint in text for hint in BUGFIX_HINTS):
+    if contains_hint(text):
         return "bugfix"
     return "feature"
 
