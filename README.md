@@ -289,11 +289,11 @@ Finally, `finish` is the hard completion gate:
 python skill/scripts/guard.py finish --task-id <id>
 ```
 
-It prints `OK` and exits 0 only when every phase is `done`, every wave is
-complete, the last verify is `pass` with all command exits zero, and the last
-acceptance is `done: true`. Otherwise it prints `NOT OK` and exits non-zero. A
-run never reports success while acceptance is `loop`/`escalate` or `finish` is
-not `OK`.
+It prints `OK` and exits 0 only when every phase is `done` (or explicitly
+`skipped`), every wave is complete, the last verify is `pass` with all command
+exits zero, and the last acceptance is `done: true`. Otherwise it prints
+`NOT OK` and exits non-zero. A run never reports success while acceptance is
+`loop`/`escalate` or `finish` is not `OK`.
 
 ## Delivery
 

@@ -77,12 +77,57 @@ def load(output_dir: str, task_id: str) -> Dict[str, Any]:
     if not path.exists():
         raise FileNotFoundError(f"no checkpoint for task {task_id!r} at {path}")
     with path.open("r", encoding="utf-8") as handle:
-        return json.load(handle)
+        state = json.load(handle)
+    state = _normalise_state(state, task_id)
+    state["next_phase"] = compute_next(state)
+    return state
+
+
+def _normalise_state(state: Any, task_id: Optional[str] = None) -> Dict[str, Any]:
+    """Fill in phases and fields a checkpoint from an older version may lack.
+
+    Raises ``ValueError`` when the file is not usable at all (for example a
+    JSON array or a ``phases`` value that is not an object).
+    """
+    if not isinstance(state, dict):
+        raise ValueError("checkpoint must be a JSON object")
+    phases = state.get("phases")
+    if phases is None:
+        phases = {}
+    elif not isinstance(phases, dict):
+        raise ValueError("checkpoint `phases` must be an object")
+
+    for phase in PHASES:
+        entry = phases.get(phase)
+        if entry is None:
+            entry = {}
+        elif not isinstance(entry, dict):
+            raise ValueError(f"checkpoint phase {phase!r} must be an object")
+        else:
+            entry = dict(entry)
+        entry.setdefault("status", "pending")
+        entry.setdefault("attempts", 0)
+        entry.setdefault("started_at", None)
+        entry.setdefault("completed_at", None)
+        entry.setdefault("note", None)
+        entry.setdefault("artifacts", [])
+        phases[phase] = entry
+
+    state["phases"] = phases
+    if task_id is not None:
+        state.setdefault("task_id", task_id)
+    state.setdefault("next_phase", None)
+    return state
 
 
 def compute_next(state: Dict[str, Any]) -> Optional[str]:
+    phases = state.get("phases") if isinstance(state, dict) else None
+    if not isinstance(phases, dict):
+        phases = {}
     for phase in PHASES:
-        if state["phases"][phase]["status"] not in FINISHED:
+        entry = phases.get(phase)
+        status = entry.get("status") if isinstance(entry, dict) else None
+        if status not in FINISHED:
             return phase
     return None
 
@@ -158,7 +203,9 @@ def checkpoint(
     return state
 
 
-def list_tasks(output_dir: str = DEFAULT_DIR) -> List[Dict[str, Any]]:
+def list_tasks(
+    output_dir: str = DEFAULT_DIR, warnings: Optional[List[str]] = None
+) -> List[Dict[str, Any]]:
     root = Path(output_dir)
     if not root.exists():
         return []
@@ -171,6 +218,14 @@ def list_tasks(output_dir: str = DEFAULT_DIR) -> List[Dict[str, Any]]:
             with path.open("r", encoding="utf-8") as handle:
                 state = json.load(handle)
         except (OSError, json.JSONDecodeError):
+            if warnings is not None:
+                warnings.append(f"{child.name}: cannot read state.json")
+            continue
+        try:
+            state = _normalise_state(state, child.name)
+        except ValueError as exc:
+            if warnings is not None:
+                warnings.append(f"{child.name}: {exc}")
             continue
         tasks.append(
             {
@@ -224,7 +279,10 @@ def _cmd_next(args: argparse.Namespace) -> int:
 
 
 def _cmd_list(args: argparse.Namespace) -> int:
-    tasks = list_tasks(args.dir)
+    warnings: List[str] = []
+    tasks = list_tasks(args.dir, warnings)
+    for warning in warnings:
+        print(f"warning: skipped {warning}", file=sys.stderr)
     if not tasks:
         print("no checkpoints found")
         return 0

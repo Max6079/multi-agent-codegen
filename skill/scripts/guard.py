@@ -11,9 +11,9 @@ Jobs:
                     escalate, plus revise for review/verify findings.
 * ``accept``      - after aggregation, check the acceptance report. Returns
                     proceed / loop (route back to a phase) / escalate.
-* ``finish``      - refuse to call a run complete unless every phase is done,
-                    every wave is complete, the last verify passed and
-                    acceptance is done.
+* ``finish``      - refuse to call a run complete unless every phase is done
+                    (or explicitly skipped), every wave is complete, the last
+                    verify passed and acceptance is done.
 
 The orchestrator saves each child's final message to
 ``reports/<phase>/<child_id>.json`` and calls this script. Decisions are printed
@@ -52,7 +52,6 @@ CONTRACTS: Dict[str, Dict[str, Any]] = {
 }
 
 OUTPUT_DIR = ".opencode/multi_agent_output"
-MIN_REPORT_CHARS = 20
 APPROVAL_THRESHOLD = 8.0
 
 # Directories that are never part of the project tree for change detection.
@@ -183,6 +182,34 @@ def _is_empty(value: Any) -> bool:
     return isinstance(value, (list, dict, str, tuple)) and len(value) == 0
 
 
+def _verify_command_problems(report: Dict[str, Any]) -> List[str]:
+    """Every verify command must carry its own integer exit status.
+
+    A bare string such as ``"pytest -q"`` is not accepted: without an exit code
+    a failing command could be reported as a passing verification.
+    """
+    commands = report.get("commands")
+    if commands is None:
+        return []
+    if not isinstance(commands, list):
+        return ["`commands` must be a list of command objects"]
+
+    problems: List[str] = []
+    for index, command in enumerate(commands, 1):
+        if not isinstance(command, dict):
+            problems.append(
+                f"command {index} must be an object with `cmd` and an integer `exit`"
+            )
+            continue
+        name = command.get("cmd", command.get("command"))
+        if not isinstance(name, str) or not name.strip():
+            problems.append(f"command {index} is missing a non-empty `cmd`")
+        exit_code = command.get("exit", command.get("exit_code"))
+        if isinstance(exit_code, bool) or not isinstance(exit_code, int):
+            problems.append(f"command {index} is missing an integer `exit`")
+    return problems
+
+
 def _structural_problems(phase: str, report: Dict[str, Any]) -> List[str]:
     """Problems with the shape of a report (missing fields, wrong types)."""
     contract = CONTRACTS.get(phase)
@@ -210,6 +237,7 @@ def _structural_problems(phase: str, report: Dict[str, Any]) -> List[str]:
     elif phase == "verify":
         if report.get("status") not in ("pass", "fail"):
             problems.append("`status` must be `pass` or `fail`")
+        problems.extend(_verify_command_problems(report))
     elif phase == "acceptance":
         if not isinstance(report.get("done"), bool):
             problems.append("`done` must be a boolean")
@@ -286,8 +314,6 @@ def evaluate_wave(
         problems.append("no JSON report found")
         report = {}
     else:
-        if len(report_text.strip()) < MIN_REPORT_CHARS:
-            structural.append("report is too short to be useful")
         structural.extend(_structural_problems(phase, report))
         problems.extend(structural)
         problems.extend(_quality_problems(phase, report))
@@ -394,8 +420,6 @@ def _child_report(
     if report is None:
         return None, ["no JSON report found"]
     problems: List[str] = []
-    if len(text.strip()) < MIN_REPORT_CHARS:
-        problems.append("report is too short to be useful")
     problems.extend(_structural_problems(phase, report))
     return report, problems
 
@@ -531,11 +555,19 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
         problems.append(f"no checkpoint at {task_dir / 'state.json'}")
         phases: Dict[str, Any] = {}
     else:
-        phases = state.get("phases") or {}
-        for phase in PHASES:
-            status = (phases.get(phase) or {}).get("status")
-            if status != "done":
-                problems.append(f"phase {phase} is {status or 'missing'}, expected done")
+        raw_phases = state.get("phases")
+        phases = raw_phases if isinstance(raw_phases, dict) else {}
+
+    skipped: set = set()
+    for phase in PHASES:
+        entry = phases.get(phase)
+        status = entry.get("status") if isinstance(entry, dict) else None
+        if status == "done":
+            continue
+        if status == "skipped":
+            skipped.add(phase)
+            continue
+        problems.append(f"phase {phase} is {status or 'missing'}, expected done or skipped")
 
     manifests = _load_manifests(task_dir)
     if not manifests:
@@ -545,7 +577,7 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
         by_phase.setdefault(str(manifest.get("phase")), []).append((manifest, path))
 
     for phase in PHASES:
-        if phase not in by_phase:
+        if phase not in by_phase and phase not in skipped:
             problems.append(f"no wave manifest for phase {phase}")
 
     for manifest, path in manifests:
@@ -557,7 +589,7 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
             )
 
     verify_waves = by_phase.get("verify") or []
-    if verify_waves:
+    if verify_waves and "verify" not in skipped:
         last_manifest, last_path = max(
             verify_waves,
             key=lambda item: (str(item[0].get("started_at") or ""), str(item[1])),
@@ -579,7 +611,7 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
                 problems.extend(f"last verify {child}: {item}" for item in command_failures)
 
     acceptance_waves = by_phase.get("acceptance") or []
-    if acceptance_waves:
+    if acceptance_waves and "acceptance" not in skipped:
         last_manifest, last_path = max(
             acceptance_waves,
             key=lambda item: (str(item[0].get("started_at") or ""), str(item[1])),

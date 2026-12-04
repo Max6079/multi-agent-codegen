@@ -57,11 +57,32 @@ class ContractTests(unittest.TestCase):
 
     def test_verify_requires_status_and_commands(self):
         self.assertEqual(
-            guard.validate_contract("verify", {"status": "pass", "commands": ["pytest"]}),
+            guard.validate_contract(
+                "verify", {"status": "pass", "commands": [{"cmd": "pytest", "exit": 0}]}
+            ),
             [],
         )
         self.assertTrue(guard.validate_contract("verify", {"status": "pass", "commands": []}))
-        self.assertTrue(guard.validate_contract("verify", {"status": "maybe", "commands": ["x"]}))
+        self.assertTrue(
+            guard.validate_contract(
+                "verify", {"status": "maybe", "commands": [{"cmd": "pytest", "exit": 0}]}
+            )
+        )
+
+    def test_verify_commands_must_be_objects_with_exit_status(self):
+        problems = guard.validate_contract("verify", {"status": "pass", "commands": ["pytest -q"]})
+        self.assertTrue(problems)
+        self.assertIn("object", " ".join(problems))
+
+        problems = guard.validate_contract(
+            "verify", {"status": "pass", "commands": [{"cmd": "pytest -q"}]}
+        )
+        self.assertIn("integer `exit`", " ".join(problems))
+
+        problems = guard.validate_contract(
+            "verify", {"status": "pass", "commands": [{"cmd": "", "exit": 0}]}
+        )
+        self.assertIn("non-empty `cmd`", " ".join(problems))
 
     def test_review_requires_types(self):
         self.assertEqual(
@@ -108,6 +129,24 @@ class WaveDecisionTests(unittest.TestCase):
         report = '{"optimizations": [], "no_op_reason": "already optimal"}'
         result = guard.evaluate_wave("optimize", report, require_changes=True)
         self.assertEqual(result["decision"], "proceed")
+
+    def test_short_but_valid_json_report_proceeds(self):
+        report = '{"subtasks": ["a"]}'
+        self.assertLess(len(report), 20)
+        result = guard.evaluate_wave("plan", report)
+        self.assertEqual(result["decision"], "proceed")
+        self.assertEqual(result["problems"], [])
+
+    def test_minimal_acceptance_json_proceeds(self):
+        report = '{"done": true}'
+        self.assertLess(len(report), 20)
+        self.assertEqual(guard.evaluate_wave("acceptance", report)["decision"], "proceed")
+
+    def test_bare_string_command_does_not_pass_verify(self):
+        report = '{"status": "pass", "commands": ["pytest -q"]}'
+        result = guard.evaluate_wave("verify", report)
+        self.assertNotEqual(result["decision"], "proceed")
+        self.assertTrue(result["problems"])
 
 
 class ReviewAndVerifyTests(unittest.TestCase):
@@ -475,6 +514,20 @@ class FinishTests(unittest.TestCase):
         )
         result = guard.evaluate_finish("task1", str(self.out))
         self.assertTrue(result["ok"], result["problems"])
+
+    def test_explicitly_skipped_phase_does_not_block_finish(self):
+        self.build_complete_run()
+        self.write_state({"research": "skipped"})
+        guard._manifest_path(self.task_dir, "research", "w1").unlink()
+        result = guard.evaluate_finish("task1", str(self.out))
+        self.assertTrue(result["ok"], result["problems"])
+
+    def test_failed_phase_still_blocks_finish(self):
+        self.build_complete_run()
+        self.write_state({"research": "failed"})
+        result = guard.evaluate_finish("task1", str(self.out))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("phase research" in problem for problem in result["problems"]))
 
 
 class AcceptanceTests(unittest.TestCase):

@@ -118,9 +118,10 @@ a failed verify returns `revise` so the failures go back to a worker.
 `scripts/guard.py accept` drives the end-of-run loop: `proceed`, `loop` (route
 back to a phase) or `escalate`. Before reporting success the orchestrator runs
 `python scripts/guard.py finish --task-id <id>`, which prints `OK` and exits 0
-only when every phase is done, every wave is complete, the last verify passed
-with all command exits zero, and the last acceptance is done. A run never
-reports success while acceptance is `loop`/`escalate` or `finish` is `NOT OK`.
+only when every phase is `done` (or explicitly `skipped`), every wave is
+complete, the last verify passed with all command exits zero, and the last
+acceptance is done. A run never reports success while acceptance is
+`loop`/`escalate` or `finish` is `NOT OK`.
 
 ## Checkpoints and resume
 

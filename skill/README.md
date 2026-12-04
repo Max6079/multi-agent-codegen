@@ -148,7 +148,8 @@ so the pipeline runs with the same instructions and script paths as the
 
 ## ⚙️ Configuration
 
-Edit `.opencode/skill/multi_agent_codegen/skill.yaml` to customize:
+Pipeline settings such as worker counts and loop limits live in
+`skill.yaml`:
 
 ```yaml
 config:
@@ -170,37 +171,32 @@ config:
 ```
 
 ### Change Models
-Modify the `subagents` section in `skill.yaml`:
-```yaml
-subagents:
-  - name: "worker"
-    model: "nvidia/mistralai/mistral-large-4-1t-a52b"  # Change model here
-    temperature: 0.5
-    ...
+`models.yaml` is the single source of truth for every agent's model. Edit it,
+then propagate the change to the agent definitions:
+
+```bash
+python skill/scripts/sync_models.py
 ```
+
+`sync_models.py --check` fails if `skill.yaml` or an agent file drifts away from
+`models.yaml`. Do not edit the `model:` fields in `skill.yaml` by hand.
 
 ## 📁 Output Structure
 
-Results are saved to `.opencode/multi_agent_output/{task_id}_result.json`:
+Each run writes a checkpoint and its per-child reports under
+`.opencode/multi_agent_output/<task_id>/`:
 
-```json
-{
-  "task_id": "abc12345",
-  "request": "Create a REST API...",
-  "plan": { "subtasks": [...] },
-  "research": { "models": {...}, "services": {...} },
-  "implementation": { "models_iter0": {...}, "services_iter0": {...} },
-  "optimized": { "models": {...}, "services": {...} },
-  "final": {
-    "project_structure": {
-      "src/": ["models.py", "services.py", "api.py", "main.py"],
-      "tests/": ["test_models.py", "test_services.py", ...],
-      "docs/": ["README.md", "API.md", "ARCHITECTURE.md"],
-      "config/": ["settings.py", "database.py", "cache.py"]
-    }
-  }
-}
+```text
+.opencode/multi_agent_output/<task_id>/
+  state.json                    # phase statuses and next_phase for resume
+  reports/<phase>/<child>.json  # final contract report from each subagent
+  waves/<phase>/<wave>.json     # expected children and the pre-wave snapshot
 ```
+
+`state.json` is what `state.py show`, `state.py list` and
+`/multi_agent_codegen:resume <task_id>` read. The older
+`{task_id}_result.json` layout belonged to the legacy mock handlers and is no
+longer written by the live pipeline.
 
 ## 🔧 Extending the System
 
