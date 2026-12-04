@@ -49,6 +49,31 @@ class ResolveTests(unittest.TestCase):
             "feature",
         )
 
+    def test_words_that_merely_contain_a_hint_are_not_bugfixes(self):
+        for request in (
+            "Add debug logging to the server",
+            "Rename the prefix field",
+            "Rename the suffix field",
+            "Add a fixture for the parser",
+            "Serve on port 5000",
+        ):
+            with self.subTest(request=request):
+                self.assertEqual(
+                    task_mode.resolve_mode("auto", request, True), "feature"
+                )
+
+    def test_a_real_defect_word_is_still_a_bugfix(self):
+        for request in (
+            "Fix the crash on POST /tasks",
+            "The parser has a bug",
+            "hotfix the failing test",
+            "The endpoint returns 500",
+        ):
+            with self.subTest(request=request):
+                self.assertEqual(
+                    task_mode.resolve_mode("auto", request, True), "bugfix"
+                )
+
 
 class ProfileTests(unittest.TestCase):
     def test_new_runs_every_phase_and_documents_fully(self):

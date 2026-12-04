@@ -199,7 +199,7 @@ failed verify is recorded as a new wave, not as a repeat of the old one.
 - Acceptance loop: 2 rounds
 - Task modes: `new`, `feature`, `bugfix` (default `auto`)
 - Plan size: 2-6 subtasks (`new`), 1-4 (`feature`), 1-2 (`bugfix`)
-- Optimize: required (`new`), optional (`feature`), skipped (`bugfix`)
+- Optimize: runs in `new` and `feature` (a no-op needs a `no_op_reason`), skipped in `bugfix`
 - Docs: full (`new`), additive (`feature`), none (`bugfix`)
 
 ## Supporting files

@@ -469,6 +469,13 @@ class WaveManifestTests(unittest.TestCase):
         result = self.check("optimize", "w1")
         self.assertEqual(result["decision"], "retry")
 
+    def test_feature_optimize_that_runs_must_change_files(self):
+        self.write_state("feature")
+        self.start("optimize", "w1", ["o"])
+        write_report(self.task_dir, "optimize", "o", {"optimizations": ["cache the hot path"]})
+        result = self.check("optimize", "w1")
+        self.assertEqual(result["decision"], "retry")
+
     def test_wave_check_enforces_review_quality(self):
         self.start("review", "w1", ["c"])
         write_report(
@@ -662,6 +669,14 @@ class FinishTests(unittest.TestCase):
         self.build_complete_run()
         self.drop_optimize()
         self.write_state({"optimize": "skipped"}, mode="new")
+        result = guard.evaluate_finish("task1", str(self.out))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("optimize" in problem for problem in result["problems"]))
+
+    def test_checkpoint_without_a_mode_may_not_skip_optimize(self):
+        self.build_complete_run()
+        self.drop_optimize()
+        self.write_state({"optimize": "skipped"})
         result = guard.evaluate_finish("task1", str(self.out))
         self.assertFalse(result["ok"])
         self.assertTrue(any("optimize" in problem for problem in result["problems"]))
