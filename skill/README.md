@@ -195,38 +195,37 @@ Each run writes a checkpoint and its per-child reports under
 
 `state.json` is what `state.py show`, `state.py list` and
 `/multi_agent_codegen:resume <task_id>` read. The older
-`{task_id}_result.json` layout belonged to the legacy mock handlers and is no
-longer written by the live pipeline.
+`{task_id}_result.json` layout is no longer written by the live pipeline.
 
 ## 🔧 Extending the System
 
 ### Add New Agent Role
-1. Add subagent config to `skill.yaml`
-2. Add handler logic in `handlers.py`
-3. Register in `__init__.py`
+1. Add the role and its model to `models.yaml` (the model is the source of truth)
+2. Add the agent definition to `agents/<role>.md`
+3. Add the subagent block to `skill.yaml`
+4. Run `python skill/scripts/sync_models.py` to propagate the model
+5. Schedule the role in `agents/multi-agent-orchestrator.md` and add it to
+   `EXPECTED_AGENTS` in `skill/scripts/doctor.py` so the doctor validates it
 
-### Custom Refinement Logic
-Override the refinement loop in `handlers.py`:
-```python
-async def custom_refinement_loop(context, ...):
-    # Your custom logic
-    pass
-```
+### Change Loop Limits
+Worker counts, refinement rounds and acceptance rounds live in the `config:`
+block of `skill.yaml`; the orchestrator reads them from there.
 
 ## 📊 Monitoring
 
-The system provides structured logging:
-- Each agent execution logs model calls
-- Execution times tracked per phase
-- Refinement iteration status reported
-- Final deliverable summary displayed
+- `python skill/scripts/state.py show --task-id <id>` — phase statuses and the
+  next phase to resume from
+- `python skill/scripts/state.py list` — every run in the output directory
+- `python skill/scripts/guard.py wave-check ...` — the validation verdict for a
+  wave
+- `plugins/multi-agent-windows/` — a live TUI dashboard of every agent window
 
 ## ⚠️ Notes
 
-- This skill uses **mock agent responses** for demonstration
-- For production, integrate with actual OpenCode subagent API
-- Replace `call_agent()` in `handlers.py` with real subagent invocations
-- Consider adding caching, persistence, and observability for production use
+- The pipeline runs through OpenCode's `subagent` tool and the `agents/*.md`
+  definitions; there is no script that runs it in-process.
+- `scripts/guard.py` is the gate: waves only advance when it says so, and a run
+  is shippable only after `guard.py finish` prints `OK`.
 
 ## 📄 License
 

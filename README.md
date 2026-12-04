@@ -118,7 +118,6 @@ skill/                              # copy into your OpenCode skills directory
   models.yaml
   __init__.py
   commands.py
-  handlers.py
   README.md
   scripts/
     pipeline_config.py
@@ -356,9 +355,9 @@ python skill/scripts/sync_models.py           # rewrite the agent files
 python skill/scripts/sync_models.py --check   # fail if anything drifted
 ```
 
-The agent definitions in `agents/*.md`, the subagent block in `skill/skill.yaml`
-and the legacy runner in `skill/handlers.py` all read from it, so a model
-change can no longer drift between them.
+The agent definitions in `agents/*.md` and the subagent block in
+`skill/skill.yaml` both read from it, so a model change can no longer drift
+between them.
 
 ## Doctor
 
@@ -367,8 +366,8 @@ python skill/scripts/doctor.py
 ```
 
 It checks the Python version, the skill files, `models.yaml`, every agent file
-and its model, the commands, the legacy runner, `git`, `gh` authentication and
-the output directory. It exits non-zero when something is broken.
+and its model, the commands, `git`, `gh` authentication and the output
+directory. It exits non-zero when something is broken.
 
 ```bash
 /multi_agent_codegen:doctor
@@ -426,8 +425,8 @@ git push origin --delete feat/my-change
 
 ## Notes
 
-- `handlers.py` is a legacy mock pipeline runner kept for reference; the live
-  pipeline runs through the `subagent` tool, not the script.
+- The live pipeline runs through the `subagent` tool and the `agents/*.md`
+  definitions; there is no script that runs the pipeline in-process.
 - The default aggregator uses OpenCode's free DeepSeek V4.1 Flash. Most other
   agents use NVIDIA-hosted models — set the matching provider credentials.
 - The `agents/` directory shipped with the skill is the source of truth for the

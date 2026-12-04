@@ -176,7 +176,5 @@ failed verify is recorded as a new wave, not as a repeat of the old one.
 - `scripts/state.py` - checkpoint and resume helper for interrupted runs
 - `scripts/guard.py` - wave validation, retry loop and acceptance loop
 - `scripts/ship.py` - creates the branch, commit and pull request for a run
-- `handlers.py` - legacy mock pipeline runner, kept for reference only. The
-  live pipeline runs through the `subagent` tool, not through this script.
 - `commands.py` - legacy command registry, kept for reference only
 - `README.md` - full documentation

@@ -13,7 +13,6 @@ COMMANDS = {
             '/multi_agent_codegen:generate "Build a GraphQL API for e-commerce with products, orders, payments"',
             '/multi_agent_codegen:generate "Implement a real-time chat backend with WebSockets and message history"'
         ],
-        "handler": "handlers.handle_generate",
         "args": {
             "type": "array",
             "items": {"type": "string"},
@@ -23,13 +22,11 @@ COMMANDS = {
     "multi_agent_codegen:demo": {
         "description": "Run a demonstration of the multi-agent code generation system",
         "usage": "/multi_agent_codegen:demo",
-        "handler": "handlers.handle_demo",
         "args": {"type": "array", "items": {"type": "string"}}
     },
     "multi_agent_codegen:list-agents": {
         "description": "List all configured agents, their models, and parallel worker counts",
         "usage": "/multi_agent_codegen:list-agents",
-        "handler": "handlers.handle_list_agents",
         "args": {"type": "array", "items": {"type": "string"}}
     }
 }
