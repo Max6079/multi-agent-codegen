@@ -92,6 +92,44 @@ starts; a wave that returns an invalid report or changes no files is retried.
    If it is not done, the routed phase and everything after it re-run, for at
    most 2 rounds.
 
+## Task modes
+
+The same pipeline builds new projects, adds features to an existing repository
+and fixes bugs. A **task mode** tells it how much process the request deserves.
+
+| Mode | When | Plan | Optimize | Documentation |
+|------|------|------|----------|---------------|
+| `new` | Empty repo, or a new standalone component | 2-6 subtasks, interfaces defined | Runs over the whole result | Full README, API and deployment docs |
+| `feature` | Adding a capability to an existing repo | 1-4 subtasks, reuse existing contracts | Runs, scoped to the code the request touches | Additive only; never rewrite existing docs |
+| `bugfix` | A defect, crash, regression or failing test | 1-2 subtasks: reproduce, fix, regression test | Skipped and checkpointed as `skipped` | No doc rewrite; at most a changelog line |
+
+Pass the mode as the first argument to `/generate` or `/pr`:
+
+```bash
+/multi_agent_codegen:generate --mode new "Create a REST API for task management"
+/multi_agent_codegen:generate --mode feature "Add pagination to GET /tasks"
+/multi_agent_codegen:generate --mode bugfix "Fix the 500 on POST /tasks"
+```
+
+`auto` is the default: the orchestrator resolves it before the run starts - a
+repository without source files is `new`, a request that reports a defect is
+`bugfix`, anything else in an existing repository is `feature`.
+
+The mode is stored in the checkpoint, so the guardrails follow it:
+
+```bash
+python skill/scripts/state.py init --task-id <id> --request "<request>" --mode bugfix
+python skill/scripts/state.py set-mode --task-id <id> --mode feature   # resolve auto later
+```
+
+- `implement` always has to change real files.
+- A mode never weakens a guardrail: an optimizer that claims a change must
+  really change the files it declares, or report a `no_op_reason`.
+- Any phase may be explicitly skipped, but `optimize` may only be skipped in a
+  `bugfix` run; `guard.py finish` refuses the others.
+- The planner sizes the plan to the mode, and the aggregator only writes the
+  documentation the mode allows.
+
 ## Agents
 
 | Agent | Role | Model |
@@ -123,6 +161,7 @@ skill/                              # copy into your OpenCode skills directory
     pipeline_config.py
     sync_models.py
     doctor.py
+    task_mode.py
     state.py
     guard.py
     ship.py
@@ -190,6 +229,8 @@ Restart the TUI (or `/reload`) so the new agents and commands are picked up.
 
 ```bash
 /multi_agent_codegen:generate "Create a REST API for task management with users, projects and tasks"
+/multi_agent_codegen:generate --mode feature "Add pagination to GET /tasks"
+/multi_agent_codegen:generate --mode bugfix "Fix the 500 on POST /tasks"
 /multi_agent_codegen:verify
 /multi_agent_codegen:resume abc12345
 /multi_agent_codegen:pr "Create a REST API for task management"
@@ -217,7 +258,8 @@ problem instead of guessing script paths.
 ## Checkpoints and resume
 
 Each run writes `.opencode/multi_agent_output/<task_id>/state.json` after every
-phase. If a run is interrupted, continue it instead of starting over:
+phase, together with the task mode the run was started in. If a run is
+interrupted, continue it instead of starting over:
 
 ```bash
 python skill/scripts/state.py list
@@ -259,7 +301,8 @@ python skill/scripts/guard.py wave-check --task-id <id> --phase implement --wave
 - `wait` — one or more expected reports are missing or invalid; the `missing`
   list names the child ids to re-run. Never advance on `wait`.
 - `retry` — every report exists, but an `implement` / `optimize` wave changed no
-  files since the before-wave snapshot.
+  files since the before-wave snapshot. In `feature` mode an `optimize` wave
+  may report a `no_op_reason` instead; in `bugfix` mode it never runs.
 - `revise` — a review is below 8.0, is not approved, or has a high severity
   issue; or a verify failed or had a non-zero command exit. The findings go back
   to the owning worker.
@@ -274,8 +317,11 @@ same `--task-id`, `--phase` and `--wave` so it can use the before-wave snapshot.
 
 ```bash
 python skill/scripts/guard.py accept --report-file accept.json \
-  --round 1 --max-rounds 2
+  --task-id <id> --round 1 --max-rounds 2
 ```
+
+`--task-id` is optional; it lets `guard.py` read the task mode from the
+checkpoint. Pass `--mode new|feature|bugfix` to set it explicitly instead.
 
 - `proceed` — the request is satisfied;
 - `loop` — the report names a `route` (phase) and `missing` items; the pipeline

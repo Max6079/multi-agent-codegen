@@ -44,7 +44,15 @@ EXPECTED_AGENTS = [
 
 EXPECTED_COMMANDS = ["generate", "verify", "resume", "pr", "demo", "list-agents"]
 
-SKILL_FILES = ["SKILL.md", "skill.yaml", "models.yaml", "scripts/state.py", "scripts/ship.py"]
+SKILL_FILES = [
+    "SKILL.md",
+    "skill.yaml",
+    "models.yaml",
+    "scripts/state.py",
+    "scripts/guard.py",
+    "scripts/task_mode.py",
+    "scripts/ship.py",
+]
 
 
 class Report:

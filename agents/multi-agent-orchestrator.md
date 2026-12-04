@@ -65,6 +65,45 @@ The specialists are:
 | `aggregator`  | Integrates everything, tests it and writes the docs         |
 | `acceptor`    | Checks the deliverable against the request; routes gaps     |
 
+## Task modes
+
+Every run has a mode: `new`, `feature` or `bugfix`. The request may name one
+explicitly as its first argument, `--mode auto|new|feature|bugfix`; `auto` is
+the default.
+
+Resolve `auto` **before** creating the checkpoint, then record the concrete
+mode:
+
+- the repository has no source files yet -> `new`;
+- the request reports a defect (`fix`, `bug`, `crash`, `regression`, a failing
+  test, "doesn't work") -> `bugfix`;
+- otherwise, in an existing repository -> `feature`.
+
+```bash
+python <skill>/scripts/state.py init --task-id <id> --request "<request>" --mode <mode>
+```
+
+If a run was created before the mode was resolved, record it with
+`scripts/state.py set-mode --task-id <id> --mode <mode>`. The checkpoint is what
+`guard.py` reads, so keep it accurate.
+
+| Mode | Plan | Research | Optimize | Documentation |
+| --- | --- | --- | --- | --- |
+| `new` | 2-6 subtasks, interfaces defined | every subtask | runs over the whole result | full README, API and deployment docs |
+| `feature` | 1-4 subtasks, reuse existing contracts | only where the answer is uncertain | runs, scoped to the code the request touches | additive only; do not rewrite existing docs |
+| `bugfix` | 1-2 subtasks: reproduce, fix, regression test | only if the fix needs a library/API check | skipped: checkpoint `optimize` as `skipped` with a note; start no wave | no doc rewrite; at most a changelog line |
+
+Put the mode and the mode's limits in every specialist prompt. In `bugfix` mode
+keep the diff on the defect: no refactors, no dependency upgrades, no
+restructuring. In `feature` mode extend the existing project instead of
+rebuilding it.
+
+`guard.py` reads the mode from `state.json`; `finish` accepts a skipped
+`optimize` phase only in `bugfix` mode. Any other phase may be skipped
+explicitly, but `optimize` may not be skipped outside `bugfix` mode. A mode
+never weakens a guardrail: an optimizer that claims a change must really
+change the files it declares, or report a `no_op_reason`.
+
 ## Pipeline
 
 1. **Plan** - Launch `planner` with the original request. Wait for its plan.
@@ -109,6 +148,8 @@ The specialists are:
 - Respect the plan's dependencies. Subtasks that depend on another subtask
   run in a later wave.
 - Keep the request's language and the project's existing conventions.
+- Resolve and record the task mode before planning, and keep every change inside
+  that mode's scope (new / feature / bugfix).
 - Report progress to the user in one short line per phase.
 
 ## Checkpoints
@@ -119,7 +160,7 @@ The pipeline must survive an interruption. Keep one checkpoint per request:
    the checkpoint with the skill helper:
 
    ```bash
-   python <skill>/scripts/state.py init --task-id <id> --request "<request>"
+   python <skill>/scripts/state.py init --task-id <id> --request "<request>" --mode <mode>
    ```
 
 2. After every phase, record the outcome:
@@ -200,7 +241,7 @@ After aggregation the run is not finished until the `acceptor` approves it:
 
 ```bash
 python <skill>/scripts/guard.py accept --report-file <report> \
-  --round <n> --max-rounds 2
+  --task-id <id> --round <n> --max-rounds 2
 ```
 
 - `proceed` - the request is satisfied; continue to `finish`.

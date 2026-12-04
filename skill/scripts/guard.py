@@ -33,6 +33,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
+import task_mode  # noqa: E402  (local helper next to this script)
+
 PHASES = ["plan", "research", "implement", "review", "optimize", "verify", "aggregate", "acceptance"]
 
 # What a complete report must contain for each phase.
@@ -150,6 +156,18 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
 
 def _is_ignored(relative: Path) -> bool:
     return any(part in IGNORED_DIRS for part in relative.parts)
+
+
+def _task_mode(task_dir: Path) -> str:
+    """Mode recorded on the checkpoint; ``auto`` when it was never resolved."""
+    state = _read_json(task_dir / "state.json") or {}
+    return task_mode.normalize_mode(state.get("mode"))
+
+
+def _concrete_mode(task_dir: Path) -> str:
+    """A concrete mode for a run; unresolved ``auto`` falls back to ``new``."""
+    mode = _task_mode(task_dir)
+    return task_mode.FALLBACK_MODE if mode == task_mode.DEFAULT_MODE else mode
 
 
 def snapshot_tree(cwd: str = ".") -> Dict[str, str]:
@@ -445,6 +463,7 @@ def start_wave(
         "task_id": task_id,
         "phase": phase,
         "wave": wave,
+        "mode": _concrete_mode(_task_dir(output_dir, task_id)),
         "children": unique,
         "started_at": _now(),
         "cwd": str(root),
@@ -637,6 +656,8 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
     """Return ok only when the whole run really is finished."""
     task_dir = _task_dir(output_dir, task_id)
     problems: List[str] = []
+    mode = _concrete_mode(task_dir)
+    profile = task_mode.profile(mode)
 
     state = _read_json(task_dir / "state.json")
     if state is None:
@@ -654,6 +675,10 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
             continue
         if status == "skipped":
             skipped.add(phase)
+            if phase == "optimize" and profile["optimize"] != "skip":
+                problems.append(
+                    "phase optimize is skipped; only a bugfix run may skip it"
+                )
             continue
         problems.append(f"phase {phase} is {status or 'missing'}, expected done or skipped")
 
@@ -728,6 +753,7 @@ def evaluate_acceptance(
     report_text: str,
     round_number: int = 1,
     max_rounds: int = 2,
+    mode: str = "new",
 ) -> Dict[str, Any]:
     report = extract_json(report_text)
     if report is None:
@@ -751,11 +777,16 @@ def evaluate_acceptance(
     else:
         decision = "loop" if round_number <= max_rounds else "escalate"
 
+    route = report.get("route")
+    if not done and route == "optimize" and task_mode.optimize_policy(mode) == "skip":
+        # The mode skips optimization, so send the fix back to implementation.
+        route = "implement"
+
     missing = report.get("missing") or problems
     return {
         "decision": decision,
         "done": done,
-        "route": report.get("route"),
+        "route": route,
         "missing": missing,
         "round": round_number,
         "max_rounds": max_rounds,
@@ -815,6 +846,7 @@ def _cmd_wave_start(args: argparse.Namespace) -> int:
         "task_id": manifest["task_id"],
         "phase": manifest["phase"],
         "wave": manifest["wave"],
+        "mode": manifest["mode"],
         "children": manifest["children"],
         "snapshot_files": len(manifest["snapshot"]),
         "manifest": str(_manifest_path(_task_dir(args.output_dir, args.task_id), args.phase, args.wave)),
@@ -842,10 +874,16 @@ def _cmd_finish(args: argparse.Namespace) -> int:
 
 
 def _cmd_accept(args: argparse.Namespace) -> int:
+    mode = args.mode
+    if mode is None and args.task_id:
+        mode = _concrete_mode(_task_dir(args.output_dir, args.task_id))
+    if mode is None:
+        mode = task_mode.FALLBACK_MODE
     payload = evaluate_acceptance(
         _read_report(args),
         round_number=args.round,
         max_rounds=args.max_rounds,
+        mode=mode,
     )
     print(json.dumps(payload, indent=2))
     return 0
@@ -892,6 +930,14 @@ def build_parser() -> argparse.ArgumentParser:
     accept.add_argument("--report", default=None)
     accept.add_argument("--round", type=int, default=1)
     accept.add_argument("--max-rounds", type=int, default=2)
+    accept.add_argument(
+        "--mode",
+        default=None,
+        choices=list(task_mode.MODES),
+        help="task mode; defaults to the mode on the checkpoint given by --task-id",
+    )
+    accept.add_argument("--task-id", default=None)
+    accept.add_argument("--output-dir", default=OUTPUT_DIR)
     accept.set_defaults(func=_cmd_accept)
 
     finish = sub.add_parser("finish", help="refuse to finish unless the whole run is complete")
