@@ -134,7 +134,7 @@ python skill/scripts/state.py set-mode --task-id <id> --mode feature   # resolve
 
 | Agent | Role | Model |
 |-------|------|-------|
-| `multi-agent-orchestrator` | Runs the pipeline, launches every wave | `groq/openai/gpt-oss-120b` |
+| `multi-agent-orchestrator` | Runs the pipeline, launches every wave | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `planner` | Task decomposition & architecture | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `researcher` | Best practices, libraries, patterns | `groq/openai/gpt-oss-120b` |
 | `worker` | Implements the subtasks | `groq/openai/gpt-oss-20b` |

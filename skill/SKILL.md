@@ -16,7 +16,7 @@ Every specialist is a real OpenCode subagent, so every specialist owns its own
 
 | Role | Agent id | Model | Job |
 |------|----------|-------|-----|
-| Orchestrator | `multi-agent-orchestrator` | gpt-oss-120b (groq) | Runs the pipeline, launches every wave |
+| Orchestrator | `multi-agent-orchestrator` | nemotron-3.5-super-vl (nvidia) | Runs the pipeline, launches every wave |
 | Planner | `planner` | nemotron-3.5-super-vl (nvidia) | Decomposes the request into subtasks with dependencies |
 | Researcher | `researcher` | gpt-oss-120b (groq) | Best practices, libraries and patterns per subtask |
 | Worker | `worker` | gpt-oss-20b (groq) | Implements the subtasks in the repository |
