@@ -1,7 +1,7 @@
 ---
 description: Test Engineer - runs build, tests and lint, reports pass/fail with logs
 mode: subagent
-model: groq/openai/gpt-oss-20b
+model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
 color: "#ff9e64"
 permissions:
   - action: subagent

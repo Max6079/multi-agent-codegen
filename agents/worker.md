@@ -1,7 +1,7 @@
 ---
 description: Expert Software Engineer - implements code for assigned subtasks
 mode: subagent
-model: groq/openai/gpt-oss-20b
+model: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
 color: "#73daca"
 permissions:
   - action: subagent

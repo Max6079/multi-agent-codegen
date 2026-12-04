@@ -39,7 +39,7 @@ subagents:
 
   - name: "worker"
     description: "Expert Software Engineer - implements code for assigned subtasks"
-    model: "groq/openai/gpt-oss-20b"
+    model: "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
     temperature: 0.5
     max_tokens: 8192
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -88,7 +88,7 @@ subagents:
 
   - name: "tester"
     description: "Test Engineer - runs build, tests and lint, reports pass/fail"
-    model: "groq/openai/gpt-oss-20b"
+    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
     temperature: 0.1
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -104,7 +104,7 @@ subagents:
 
   - name: "aggregator"
     description: "Integration Lead - combines all components into final deliverable"
-    model: "groq/openai/gpt-oss-20b"
+    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
     temperature: 0.2
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
