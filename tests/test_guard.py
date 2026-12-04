@@ -168,16 +168,17 @@ class WaveDecisionTests(unittest.TestCase):
         self.assertNotEqual(result["decision"], "proceed")
         self.assertTrue(result["problems"])
 
-    def test_optimize_without_changes_retries_in_new_mode(self):
+    def test_optimize_without_changes_retries(self):
         report = '{"optimizations": ["cache the hot path"]}'
-        result = guard.evaluate_wave("optimize", report, mode="new")
+        result = guard.evaluate_wave("optimize", report)
         self.assertEqual(result["decision"], "retry")
         self.assertIn("no baseline snapshot", " ".join(result["problems"]))
 
-    def test_optimize_without_changes_proceeds_in_feature_mode(self):
+    def test_optimize_without_a_reason_is_invalid(self):
         report = '{"optimizations": []}'
-        result = guard.evaluate_wave("optimize", report, mode="feature")
-        self.assertEqual(result["decision"], "proceed")
+        result = guard.evaluate_wave("optimize", report)
+        self.assertEqual(result["decision"], "retry")
+        self.assertIn("optimizations", " ".join(result["problems"]))
 
 
 class ReviewAndVerifyTests(unittest.TestCase):
@@ -286,21 +287,17 @@ class FileChangeTests(unittest.TestCase):
         self.assertEqual(guard.snapshot_tree(self.dir), {})
         self.assertEqual(guard.changed_files(self.dir, {}), [])
 
-    def test_optimize_must_change_files_in_new_mode(self):
+    def test_optimize_must_change_files(self):
         baseline = guard.snapshot_tree(self.dir)
         report = report_text({"optimizations": ["cache the hot path"]})
-        result = guard.evaluate_wave(
-            "optimize", report, cwd=self.dir, baseline=baseline, mode="new"
-        )
+        result = guard.evaluate_wave("optimize", report, cwd=self.dir, baseline=baseline)
         self.assertEqual(result["decision"], "retry")
         self.assertIn("no files changed", " ".join(result["problems"]))
 
-    def test_optimize_may_change_nothing_in_feature_mode(self):
+    def test_optimize_no_op_with_a_reason_may_change_nothing(self):
         baseline = guard.snapshot_tree(self.dir)
-        report = report_text({"optimizations": []})
-        result = guard.evaluate_wave(
-            "optimize", report, cwd=self.dir, baseline=baseline, mode="feature"
-        )
+        report = report_text({"optimizations": [], "no_op_reason": "nothing to optimize"})
+        result = guard.evaluate_wave("optimize", report, cwd=self.dir, baseline=baseline)
         self.assertEqual(result["decision"], "proceed")
         self.assertEqual(result["changed_files"], [])
 
@@ -452,15 +449,20 @@ class WaveManifestTests(unittest.TestCase):
         manifest = self.start("implement", "w1", ["a"])
         self.assertEqual(manifest["mode"], "bugfix")
 
-    def test_bugfix_optimize_may_change_nothing(self):
-        self.write_state("bugfix")
+    def test_optimize_no_op_with_a_reason_proceeds(self):
+        self.write_state("feature")
         self.start("optimize", "w1", ["o"])
-        write_report(self.task_dir, "optimize", "o", {"optimizations": []})
+        write_report(
+            self.task_dir,
+            "optimize",
+            "o",
+            {"optimizations": [], "no_op_reason": "the change is not on a hot path"},
+        )
         result = self.check("optimize", "w1")
         self.assertEqual(result["decision"], "proceed")
         self.assertEqual(result["changed_files"], [])
 
-    def test_new_optimize_must_change_files(self):
+    def test_optimize_must_change_files(self):
         self.write_state("new")
         self.start("optimize", "w1", ["o"])
         write_report(self.task_dir, "optimize", "o", {"optimizations": ["cache the hot path"]})
@@ -711,6 +713,31 @@ class AcceptanceTests(unittest.TestCase):
         report = '{"done": false, "route": "optimize", "missing": ["x"]}'
         result = guard.evaluate_acceptance(report, mode="new")
         self.assertEqual(result["route"], "optimize")
+
+    def test_accept_cli_reads_the_mode_from_the_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, ".opencode", "multi_agent_output")
+            task_dir = out / "task1"
+            task_dir.mkdir(parents=True)
+            (task_dir / "state.json").write_text(
+                json.dumps({"task_id": "task1", "mode": "bugfix"}), encoding="utf-8"
+            )
+            report = '{"done": false, "route": "optimize", "missing": ["x"]}'
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = guard.main(
+                    [
+                        "accept",
+                        "--report",
+                        report,
+                        "--task-id",
+                        "task1",
+                        "--output-dir",
+                        str(out),
+                    ]
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(output.getvalue())["route"], "implement")
 
 
 if __name__ == "__main__":

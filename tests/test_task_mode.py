@@ -53,22 +53,23 @@ class ResolveTests(unittest.TestCase):
 class ProfileTests(unittest.TestCase):
     def test_new_runs_every_phase_and_documents_fully(self):
         profile = task_mode.profile("new")
-        self.assertEqual(profile["optimize"], "required")
+        self.assertEqual(profile["optimize"], "run")
+        self.assertEqual(profile["optimize_scope"], "full")
         self.assertEqual(profile["docs"], "full")
         self.assertEqual(profile["planner_min_subtasks"], 2)
         self.assertEqual(profile["planner_max_subtasks"], 6)
 
-    def test_feature_makes_optimization_optional_and_docs_additive(self):
+    def test_feature_scopes_the_optimizer_and_the_docs(self):
         profile = task_mode.profile("feature")
-        self.assertEqual(profile["optimize"], "optional")
+        self.assertEqual(profile["optimize"], "run")
+        self.assertEqual(profile["optimize_scope"], "changed")
         self.assertEqual(profile["docs"], "additive")
         self.assertEqual(profile["planner_min_subtasks"], 1)
-        self.assertFalse(task_mode.requires_changes("feature", "optimize"))
-        self.assertTrue(task_mode.requires_changes("feature", "implement"))
 
     def test_bugfix_skips_optimization_and_docs(self):
         profile = task_mode.profile("bugfix")
         self.assertEqual(profile["optimize"], "skip")
+        self.assertEqual(profile["optimize_scope"], "none")
         self.assertEqual(profile["docs"], "none")
         self.assertEqual(profile["planner_max_subtasks"], 2)
         self.assertEqual(profile["refinement_iterations"], 1)
@@ -76,14 +77,12 @@ class ProfileTests(unittest.TestCase):
     def test_auto_uses_the_strict_new_profile(self):
         profile = task_mode.profile("auto")
         self.assertEqual(profile["mode"], "new")
-        self.assertEqual(profile["optimize"], "required")
+        self.assertEqual(profile["optimize"], "run")
 
     def test_profiles_are_copies(self):
         profile = task_mode.profile("new")
         profile["optimize"] = "skip"
-        profile["require_changes"]["optimize"] = False
-        self.assertEqual(task_mode.PROFILES["new"]["optimize"], "required")
-        self.assertTrue(task_mode.PROFILES["new"]["require_changes"]["optimize"])
+        self.assertEqual(task_mode.PROFILES["new"]["optimize"], "run")
 
     def test_describe_mentions_the_mode(self):
         self.assertIn("mode=bugfix", task_mode.describe("bugfix"))

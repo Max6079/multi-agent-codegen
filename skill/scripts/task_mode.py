@@ -8,22 +8,28 @@ request deserves:
 
 ``new``
     Build a new project or a new standalone component. Full pipeline, full
-    documentation, the optimizer must produce measurable changes.
+    documentation, the optimizer runs over the whole result.
 
 ``feature``
     Extend an existing repository. Research, implement and review still run;
-    optimization is optional and may report a no-op; documentation is additive
-    and existing docs are left alone.
+    the optimizer is scoped to the code the request touches; documentation is
+    additive and existing docs are left alone.
 
 ``bugfix``
     Fix a defect in an existing repository. The plan stays at one or two
-    subtasks, the optimizer is skipped unless the bug is about performance, and
-    the aggregator does not touch the documentation.
+    subtasks, the optimizer is skipped, and the aggregator does not touch the
+    documentation.
 
 ``auto``
     Let the orchestrator resolve the mode from the request and the repository.
     It resolves before the checkpoint is created, so the checkpoint (and the
     guardrails) always see one of the three concrete modes.
+
+A mode never weakens a guardrail. The optimizer always has to change the files
+it claims to have changed, or report a ``no_op_reason``; a mode only decides
+which phases run, how large the plan is, how wide the documentation may grow
+and how much the change is allowed to touch. The one rule the guardrails add
+is that only a ``bugfix`` run may skip the ``optimize`` phase.
 
 The module is deliberately dependency-free (Python 3.8+) and shared by
 ``state.py`` and ``guard.py`` so both agree on the same profile.
@@ -70,28 +76,28 @@ PROFILES: Dict[str, Dict[str, Any]] = {
     "new": {
         "planner_min_subtasks": 2,
         "planner_max_subtasks": 6,
-        "optimize": "required",
+        "optimize": "run",
+        "optimize_scope": "full",
         "docs": "full",
         "refinement_iterations": 2,
-        "require_changes": {"implement": True, "optimize": True},
         "scope": "Build the requested project or component from scratch.",
     },
     "feature": {
         "planner_min_subtasks": 1,
         "planner_max_subtasks": 4,
-        "optimize": "optional",
+        "optimize": "run",
+        "optimize_scope": "changed",
         "docs": "additive",
         "refinement_iterations": 2,
-        "require_changes": {"implement": True, "optimize": False},
         "scope": "Extend the existing repository without restructuring it.",
     },
     "bugfix": {
         "planner_min_subtasks": 1,
         "planner_max_subtasks": 2,
         "optimize": "skip",
+        "optimize_scope": "none",
         "docs": "none",
         "refinement_iterations": 1,
-        "require_changes": {"implement": True, "optimize": False},
         "scope": "Fix the reported defect and add a regression test.",
     },
 }
@@ -137,22 +143,22 @@ def profile(mode: Any) -> Dict[str, Any]:
     base = PROFILES[value]
     # Return a copy so callers cannot mutate the shared profile.
     result = dict(base)
-    result["require_changes"] = dict(base["require_changes"])
     result["mode"] = value
     return result
 
 
 def optimize_policy(mode: Any) -> str:
+    """``run`` - the optimize phase runs; ``skip`` - the phase may be skipped."""
     return str(profile(mode)["optimize"])
+
+
+def optimize_scope(mode: Any) -> str:
+    """How wide the optimizer may look: ``full``, ``changed`` or ``none``."""
+    return str(profile(mode)["optimize_scope"])
 
 
 def docs_policy(mode: Any) -> str:
     return str(profile(mode)["docs"])
-
-
-def requires_changes(mode: Any, phase: str) -> bool:
-    """Whether a phase must change real files in this mode."""
-    return bool(profile(mode)["require_changes"].get(phase, False))
 
 
 def planner_limits(mode: Any) -> Dict[str, int]:
@@ -168,8 +174,8 @@ def describe(mode: Any) -> str:
     limits = planner_limits(value["mode"])
     return (
         f"mode={value['mode']}, subtasks={limits['min']}-{limits['max']}, "
-        f"optimize={value['optimize']}, docs={value['docs']}, "
-        f"refinement_iterations={value['refinement_iterations']}"
+        f"optimize={value['optimize']}, optimize_scope={value['optimize_scope']}, "
+        f"docs={value['docs']}, refinement_iterations={value['refinement_iterations']}"
     )
 
 

@@ -170,21 +170,6 @@ def _concrete_mode(task_dir: Path) -> str:
     return task_mode.FALLBACK_MODE if mode == task_mode.DEFAULT_MODE else mode
 
 
-def _wave_mode(manifest: Dict[str, Any], task_dir: Path) -> str:
-    mode = task_mode.normalize_mode(manifest.get("mode"))
-    if mode == task_mode.DEFAULT_MODE:
-        mode = _concrete_mode(task_dir)
-    return mode
-
-
-def _requires_changes(phase: str, mode: str) -> bool:
-    """The pipeline-wide contract, narrowed or relaxed by the task mode."""
-    if not CONTRACTS.get(phase, {}).get("require_changes", False):
-        return False
-    return task_mode.requires_changes(mode, phase)
-
-
-
 def snapshot_tree(cwd: str = ".") -> Dict[str, str]:
     """Hash every project file so before/after comparisons need no git repo."""
     root = Path(cwd)
@@ -249,7 +234,7 @@ def _verify_command_problems(report: Dict[str, Any]) -> List[str]:
     return problems
 
 
-def _structural_problems(phase: str, report: Dict[str, Any], mode: str = "new") -> List[str]:
+def _structural_problems(phase: str, report: Dict[str, Any]) -> List[str]:
     """Problems with the shape of a report (missing fields, wrong types)."""
     contract = CONTRACTS.get(phase)
     if contract is None:
@@ -264,8 +249,6 @@ def _structural_problems(phase: str, report: Dict[str, Any], mode: str = "new") 
             problems.append(f"`{key}` is null")
     for key in contract.get("nonempty", []):
         if key == "optimizations" and no_op:
-            continue
-        if key == "optimizations" and task_mode.optimize_policy(mode) != "required":
             continue
         if _is_empty(report.get(key)):
             problems.append(f"`{key}` is empty")
@@ -338,8 +321,8 @@ def _quality_problems(phase: str, report: Dict[str, Any]) -> List[str]:
     return problems
 
 
-def validate_contract(phase: str, report: Dict[str, Any], mode: str = "new") -> List[str]:
-    return _structural_problems(phase, report, mode) + _quality_problems(phase, report)
+def validate_contract(phase: str, report: Dict[str, Any]) -> List[str]:
+    return _structural_problems(phase, report) + _quality_problems(phase, report)
 
 
 def _decide(problems: List[str], attempt: int, max_retries: int) -> str:
@@ -356,7 +339,6 @@ def evaluate_wave(
     require_changes: Optional[bool] = None,
     cwd: str = ".",
     baseline: Optional[Dict[str, str]] = None,
-    mode: str = "new",
 ) -> Dict[str, Any]:
     report = extract_json(report_text)
     problems: List[str] = []
@@ -365,12 +347,12 @@ def evaluate_wave(
         problems.append("no JSON report found")
         report = {}
     else:
-        structural.extend(_structural_problems(phase, report, mode))
+        structural.extend(_structural_problems(phase, report))
         problems.extend(structural)
         problems.extend(_quality_problems(phase, report))
 
     changes: List[str] = []
-    requires = _requires_changes(phase, mode)
+    requires = CONTRACTS.get(phase, {}).get("require_changes", False)
     if require_changes is not None:
         requires = require_changes
     if requires and report and not problems:
@@ -506,7 +488,7 @@ def load_manifest(
 
 
 def _child_report(
-    task_dir: Path, phase: str, child_id: str, mode: str = "new"
+    task_dir: Path, phase: str, child_id: str
 ) -> Tuple[Optional[Dict[str, Any]], List[str]]:
     path = report_path(task_dir, phase, child_id)
     if not path.is_file():
@@ -516,7 +498,7 @@ def _child_report(
     if report is None:
         return None, ["no JSON report found"]
     problems: List[str] = []
-    problems.extend(_structural_problems(phase, report, mode))
+    problems.extend(_structural_problems(phase, report))
     return report, problems
 
 
@@ -525,12 +507,10 @@ def evaluate_wave_manifest(
     task_dir: Path,
     cwd: Optional[str] = None,
     check_quality: bool = True,
-    mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Check all expected child reports and the wave's real file changes."""
     phase = str(manifest.get("phase"))
     wave = manifest.get("wave")
-    wave_mode = mode or _wave_mode(manifest, task_dir)
     children = manifest.get("children") or []
     missing: List[str] = []
     invalid: Dict[str, List[str]] = {}
@@ -548,7 +528,7 @@ def evaluate_wave_manifest(
             invalid[child] = ["report is from a previous wave"]
             missing.append(child)
             continue
-        report, problems = _child_report(task_dir, phase, child, wave_mode)
+        report, problems = _child_report(task_dir, phase, child)
         if problems:
             invalid[child] = problems
             missing.append(child)
@@ -606,7 +586,7 @@ def evaluate_wave_manifest(
             }
 
     changes: List[str] = []
-    requires = _requires_changes(phase, wave_mode)
+    requires = CONTRACTS.get(phase, {}).get("require_changes", False)
     if requires:
         wave_cwd = cwd or manifest.get("cwd") or "."
         baseline = manifest.get("snapshot")
@@ -840,11 +820,6 @@ def _baseline_for(args: argparse.Namespace) -> Optional[Dict[str, str]]:
 
 
 def _cmd_wave(args: argparse.Namespace) -> int:
-    mode = args.mode
-    if mode is None and args.task_id:
-        mode = _concrete_mode(_task_dir(args.output_dir, args.task_id))
-    if mode is None:
-        mode = task_mode.FALLBACK_MODE
     payload = evaluate_wave(
         args.phase,
         _read_report(args),
@@ -853,7 +828,6 @@ def _cmd_wave(args: argparse.Namespace) -> int:
         require_changes=args.require_changes,
         cwd=args.cwd,
         baseline=_baseline_for(args),
-        mode=mode,
     )
     print(json.dumps(payload, indent=2))
     return 0
@@ -900,11 +874,16 @@ def _cmd_finish(args: argparse.Namespace) -> int:
 
 
 def _cmd_accept(args: argparse.Namespace) -> int:
+    mode = args.mode
+    if mode is None and args.task_id:
+        mode = _concrete_mode(_task_dir(args.output_dir, args.task_id))
+    if mode is None:
+        mode = task_mode.FALLBACK_MODE
     payload = evaluate_acceptance(
         _read_report(args),
         round_number=args.round,
         max_rounds=args.max_rounds,
-        mode=args.mode,
+        mode=mode,
     )
     print(json.dumps(payload, indent=2))
     return 0
@@ -939,7 +918,6 @@ def build_parser() -> argparse.ArgumentParser:
     wave.add_argument("--max-retries", type=int, default=2)
     wave.add_argument("--require-changes", dest="require_changes", action="store_true", default=None)
     wave.add_argument("--no-require-changes", dest="require_changes", action="store_false")
-    wave.add_argument("--mode", default=None, choices=list(task_mode.MODES))
     wave.add_argument("--cwd", default=".")
     wave.add_argument("--snapshot-file", default=None)
     wave.add_argument("--task-id", default=None)
@@ -952,7 +930,14 @@ def build_parser() -> argparse.ArgumentParser:
     accept.add_argument("--report", default=None)
     accept.add_argument("--round", type=int, default=1)
     accept.add_argument("--max-rounds", type=int, default=2)
-    accept.add_argument("--mode", default=task_mode.FALLBACK_MODE, choices=list(task_mode.MODES))
+    accept.add_argument(
+        "--mode",
+        default=None,
+        choices=list(task_mode.MODES),
+        help="task mode; defaults to the mode on the checkpoint given by --task-id",
+    )
+    accept.add_argument("--task-id", default=None)
+    accept.add_argument("--output-dir", default=OUTPUT_DIR)
     accept.set_defaults(func=_cmd_accept)
 
     finish = sub.add_parser("finish", help="refuse to finish unless the whole run is complete")

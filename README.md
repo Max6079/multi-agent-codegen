@@ -99,8 +99,8 @@ and fixes bugs. A **task mode** tells it how much process the request deserves.
 
 | Mode | When | Plan | Optimize | Documentation |
 |------|------|------|----------|---------------|
-| `new` | Empty repo, or a new standalone component | 2-6 subtasks, interfaces defined | Required, must change files | Full README, API and deployment docs |
-| `feature` | Adding a capability to an existing repo | 1-4 subtasks, reuse existing contracts | Optional: may report a `no_op_reason` | Additive only; never rewrite existing docs |
+| `new` | Empty repo, or a new standalone component | 2-6 subtasks, interfaces defined | Runs over the whole result | Full README, API and deployment docs |
+| `feature` | Adding a capability to an existing repo | 1-4 subtasks, reuse existing contracts | Runs, scoped to the code the request touches | Additive only; never rewrite existing docs |
 | `bugfix` | A defect, crash, regression or failing test | 1-2 subtasks: reproduce, fix, regression test | Skipped and checkpointed as `skipped` | No doc rewrite; at most a changelog line |
 
 Pass the mode as the first argument to `/generate` or `/pr`:
@@ -123,8 +123,8 @@ python skill/scripts/state.py set-mode --task-id <id> --mode feature   # resolve
 ```
 
 - `implement` always has to change real files.
-- `optimize` has to change real files in `new` mode, may report a no-op in
-  `feature` mode, and is skipped in `bugfix` mode.
+- A mode never weakens a guardrail: an optimizer that claims a change must
+  really change the files it declares, or report a `no_op_reason`.
 - Any phase may be explicitly skipped, but `optimize` may only be skipped in a
   `bugfix` run; `guard.py finish` refuses the others.
 - The planner sizes the plan to the mode, and the aggregator only writes the
@@ -317,8 +317,11 @@ same `--task-id`, `--phase` and `--wave` so it can use the before-wave snapshot.
 
 ```bash
 python skill/scripts/guard.py accept --report-file accept.json \
-  --round 1 --max-rounds 2
+  --task-id <id> --round 1 --max-rounds 2
 ```
+
+`--task-id` is optional; it lets `guard.py` read the task mode from the
+checkpoint. Pass `--mode new|feature|bugfix` to set it explicitly instead.
 
 - `proceed` — the request is satisfied;
 - `loop` — the report names a `route` (phase) and `missing` items; the pipeline

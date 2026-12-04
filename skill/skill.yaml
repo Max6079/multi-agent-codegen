@@ -204,22 +204,27 @@ config:
 
   # Task modes: how much process a request gets. `auto` resolves to `new`,
   # `feature` or `bugfix` from the request and the repository before the run
-  # starts, and is recorded in the checkpoint.
+  # starts, and is recorded in the checkpoint. A mode never weakens a
+  # guardrail; it only sizes the plan, scopes the change and decides which
+  # phases may be skipped.
   task_modes:
     default: "auto"
     new:
       planner_subtasks: [2, 6]
-      optimize: "required"       # must produce measurable changes
+      optimize: "run"              # the phase runs; a no-op needs a reason
+      optimize_scope: "full"
       docs: "full"
       refinement_iterations: 2
     feature:
       planner_subtasks: [1, 4]
-      optimize: "optional"       # may report a no_op_reason
+      optimize: "run"
+      optimize_scope: "changed"    # only the code the request touches
       docs: "additive"
       refinement_iterations: 2
     bugfix:
       planner_subtasks: [1, 2]
-      optimize: "skip"           # phase is checkpointed as skipped
+      optimize: "skip"             # phase is checkpointed as skipped
+      optimize_scope: "none"
       docs: "none"
       refinement_iterations: 1
 

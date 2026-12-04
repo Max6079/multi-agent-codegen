@@ -73,14 +73,15 @@ repository before the checkpoint is created.
 
 | Mode | When | Plan | Optimize | Documentation |
 | --- | --- | --- | --- | --- |
-| `new` | Empty repo, or a new standalone component | 2-6 subtasks, interfaces defined | Required, must change files | Full README, API and deployment docs |
-| `feature` | Adding a capability to an existing repo | 1-4 subtasks, reuse existing contracts | Optional: may report a `no_op_reason` | Additive only; never rewrite existing docs |
+| `new` | Empty repo, or a new standalone component | 2-6 subtasks, interfaces defined | Runs over the whole result | Full README, API and deployment docs |
+| `feature` | Adding a capability to an existing repo | 1-4 subtasks, reuse existing contracts | Runs, scoped to the code the request touches | Additive only; never rewrite existing docs |
 | `bugfix` | A defect, crash, regression or failing test | 1-2 subtasks: reproduce, fix, regression test | Skipped and checkpointed as `skipped` | No doc rewrite; at most a changelog line |
 
 Rules: resolve `auto` before `state.py init`, record the mode with
-`--mode <mode>`, and keep the diff inside the mode's scope. `guard.py` reads the
-mode from the checkpoint, so `finish` only accepts a skipped `optimize` in
-`bugfix` mode.
+`--mode <mode>`, and keep the diff inside the mode's scope. A mode never
+weakens a guardrail: an optimizer that claims a change must really change the
+files it declares, or report a `no_op_reason`. `guard.py` reads the mode from
+the checkpoint, so `finish` only accepts a skipped `optimize` in `bugfix` mode.
 
 ## Agent windows
 
@@ -109,8 +110,7 @@ refreshes once per second while it is open.
 4. **Refinement** - one `critic` per implementation. Unapproved work goes back
    to the `worker` with the review, for at most 2 rounds.
 5. **Optimization** - `optimizer` applies measurable performance improvements.
-   Required in `new` mode, optional in `feature` mode, and skipped in `bugfix`
-   mode.
+   The phase runs in `new` and `feature` mode and is skipped in `bugfix` mode.
 6. **Verification** - `tester` runs build, tests and lint. Failures go back to
    the owning `worker` for at most 2 fix rounds; a failing build never reaches
    aggregation.
@@ -134,14 +134,16 @@ Each child's final message is saved to `reports/<phase>/<child_id>.json`, and
 `python scripts/guard.py wave-check --task-id <id> --phase implement --wave w1`
 waits (`wait`, with the missing ids) until every expected report exists and is
 valid. `implement` and `optimize` must also change real files, measured against
-the hash snapshot `wave-start` took before the wave. In `feature` mode the
-`optimize` wave may change nothing and report a `no_op_reason`; in `bugfix`
-mode it is skipped entirely. `wave` and `wave-check`
+the hash snapshot `wave-start` took before the wave. An `optimize` wave that
+changes nothing has to say why with a `no_op_reason`; in `bugfix` mode the
+phase is skipped entirely. `wave` and `wave-check`
 enforce the review threshold (8.0, no high severity issue) and the verify gate;
 a failed verify returns `revise` so the failures go back to a worker.
 
 `scripts/guard.py accept` drives the end-of-run loop: `proceed`, `loop` (route
-back to a phase) or `escalate`. Before reporting success the orchestrator runs
+back to a phase) or `escalate`. Pass `--task-id <id>` so the command reads the
+task mode from the checkpoint, or `--mode new|feature|bugfix` to set it
+explicitly. Before reporting success the orchestrator runs
 `python scripts/guard.py finish --task-id <id>`, which prints `OK` and exits 0
 only when every phase is `done` (or explicitly `skipped`), every wave is
 complete, the last verify passed with all command exits zero, and the last

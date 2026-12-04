@@ -137,10 +137,12 @@ cp -r .opencode/skill/multi_agent_codegen .opencode/skill/
 /multi_agent_codegen:generate --mode bugfix "Fix the 500 on POST /tasks"
 ```
 
-`new` plans 2-6 subtasks, writes full documentation and requires the optimizer
-to change files. `feature` plans 1-4 subtasks and only adds documentation.
-`bugfix` plans 1-2 subtasks, skips the optimizer and leaves the documentation
-alone. `auto` (the default) picks one from the request and the repository.
+`new` plans 2-6 subtasks and writes full documentation. `feature` plans 1-4
+subtasks, only adds documentation and scopes the optimizer to the changed
+code. `bugfix` plans 1-2 subtasks, skips the optimizer and leaves the
+documentation alone. `auto` (the default) picks one from the request and the
+repository. A mode never weakens a guardrail: an optimizer that claims a
+change must really change the files it declares, or report a `no_op_reason`.
 
 ### Run Demo
 ```bash

@@ -89,8 +89,8 @@ If a run was created before the mode was resolved, record it with
 
 | Mode | Plan | Research | Optimize | Documentation |
 | --- | --- | --- | --- | --- |
-| `new` | 2-6 subtasks, interfaces defined | every subtask | required, must change files | full README, API and deployment docs |
-| `feature` | 1-4 subtasks, reuse existing contracts | only where the answer is uncertain | optional: run one wave; it may report `no_op_reason` | additive only; do not rewrite existing docs |
+| `new` | 2-6 subtasks, interfaces defined | every subtask | runs over the whole result | full README, API and deployment docs |
+| `feature` | 1-4 subtasks, reuse existing contracts | only where the answer is uncertain | runs, scoped to the code the request touches | additive only; do not rewrite existing docs |
 | `bugfix` | 1-2 subtasks: reproduce, fix, regression test | only if the fix needs a library/API check | skipped: checkpoint `optimize` as `skipped` with a note; start no wave | no doc rewrite; at most a changelog line |
 
 Put the mode and the mode's limits in every specialist prompt. In `bugfix` mode
@@ -100,7 +100,9 @@ rebuilding it.
 
 `guard.py` reads the mode from `state.json`; `finish` accepts a skipped
 `optimize` phase only in `bugfix` mode. Any other phase may be skipped
-explicitly, but `optimize` may not be skipped outside `bugfix` mode.
+explicitly, but `optimize` may not be skipped outside `bugfix` mode. A mode
+never weakens a guardrail: an optimizer that claims a change must really
+change the files it declares, or report a `no_op_reason`.
 
 ## Pipeline
 
@@ -239,7 +241,7 @@ After aggregation the run is not finished until the `acceptor` approves it:
 
 ```bash
 python <skill>/scripts/guard.py accept --report-file <report> \
-  --round <n> --max-rounds 2
+  --task-id <id> --round <n> --max-rounds 2
 ```
 
 - `proceed` - the request is satisfied; continue to `finish`.
