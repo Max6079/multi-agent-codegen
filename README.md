@@ -154,6 +154,7 @@ plugins/multi-agent-windows/        # optional TUI dashboard (register in cli.js
   src/tui.tsx
   test/smoke.tsx
   package.json
+scripts/install.ps1                # sync checkout -> live install, or -Check drift
 .github/workflows/ci.yml           # tests + model-sync check
 ```
 
@@ -161,6 +162,29 @@ plugins/multi-agent-windows/        # optional TUI dashboard (register in cli.js
 
 > Paths below use `~/.config/opencode`. On older builds the skills directory
 > may be `~/.opencode/skill` instead — use whichever your OpenCode install reads.
+
+### Automated install (recommended)
+
+Run the installer from the checkout you want to ship. It mirrors `skill/`,
+copies `agents/*.md` and mirrors `commands/multi_agent_codegen` into the
+OpenCode config, and leaves local run output (`.opencode/multi_agent_output`)
+alone.
+
+```powershell
+# preview drift without writing anything
+.\scripts\install.ps1 -Check
+
+# install into both the config dir and the legacy ~/.opencode skill path
+.\scripts\install.ps1
+
+# or only the standard config dir
+.\scripts\install.ps1 -Target config
+```
+
+`-Check` ignores line-ending-only differences and exits non-zero when the live
+build really differs from the checkout.
+
+### Manual install
 
 ### Windows (PowerShell)
 
@@ -400,11 +424,37 @@ Then reload the TUI (`/reload`). See
 ## Development workflow
 
 New work lands as a branch and a pull request, never as a direct push to
-`main`:
+`main`. Develop in an isolated git worktree so the live OpenCode install is
+never edited while it is running:
 
 ```bash
-git checkout -b feat/my-change
+git -C /path/to/multi-agent-codegen worktree add -b feat/my-change ../mac-feat-my-change main
+cd ../mac-feat-my-change
 # ...edit...
+```
+
+```powershell
+git -C C:\path\to\multi-agent-codegen worktree add -b feat/my-change C:\dev\mac-feat-my-change main
+```
+
+Do **not** edit the live folders directly:
+
+- `~/.opencode/skill/multi_agent_codegen`
+- `~/.config/opencode/skills/multi_agent_codegen`
+- `~/.config/opencode/agents`
+- `~/.config/opencode/commands/multi_agent_codegen`
+
+Change the worktree, run the tests, then install deliberately:
+
+```powershell
+.\scripts\install.ps1 -Check   # is the live build behind this checkout?
+.\scripts\install.ps1          # sync after the change is reviewed
+```
+
+Remove the worktree with `git worktree remove <path>` once its branch has
+landed.
+
+```bash
 git commit -m "feat: my change"
 git push -u origin feat/my-change
 gh pr create --fill
