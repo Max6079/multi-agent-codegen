@@ -319,8 +319,11 @@ python skill/scripts/ship.py --task-id <id> --title "feat: task API" --dry-run
 python skill/scripts/ship.py --task-id <id> --title "feat: task API"
 ```
 
-It never pushes to the base branch, and it refuses to ship a clean working tree
-unless you pass `--allow-empty`.
+It refuses to ship unless `guard.py finish` returns `OK`, branches from the
+fetched base branch rather than the current `HEAD`, and refuses to overwrite an
+existing `multi-agent/<task_id>` branch unless you pass `--force`. It also
+refuses to ship a clean working tree unless you pass `--allow-empty`, which
+creates an empty commit.
 
 ## Configuration
 

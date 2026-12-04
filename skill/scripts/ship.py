@@ -7,14 +7,17 @@ Run from the repository you want to ship::
     python ship.py --task-id abc12345 --title "feat: task API" --body-file summary.md
     python ship.py --task-id abc12345 --title "feat: task API" --dry-run
 
-The script never pushes to the base branch. It creates
-``multi-agent/<task_id>``, commits everything, pushes it and opens a PR with the
-GitHub CLI. It is dependency-free (Python 3.8+) and covered by
+The script refuses to run unless ``guard.py finish`` passes for the task. It
+never pushes to the base branch. It fetches ``--base``, creates
+``multi-agent/<task_id>`` from that ref, commits everything, pushes it and opens
+a PR with the GitHub CLI. ``--force`` is required to reset an existing delivery
+branch. It is dependency-free (Python 3.8+) and covered by
 ``tests/test_ship.py``.
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import shlex
@@ -24,9 +27,20 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 DEFAULT_OUTPUT_DIR = ".opencode/multi_agent_output"
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def validate_task_id(task_id: str) -> str:
+    if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id):
+        raise ValueError(
+            f"invalid task id {task_id!r}; expected letters, digits, '.', '_' or '-' "
+            "(max 64 characters, must start with a letter or digit)"
+        )
+    return task_id
 
 
 def branch_name(task_id: str) -> str:
+    validate_task_id(task_id)
     safe = re.sub(r"[^a-z0-9-]+", "-", task_id.lower()).strip("-")
     if not safe:
         raise ValueError("task id must contain at least one letter or digit")
@@ -34,7 +48,7 @@ def branch_name(task_id: str) -> str:
 
 
 def load_state(task_id: str, output_dir: str = DEFAULT_OUTPUT_DIR) -> Dict[str, Any]:
-    path = Path(output_dir) / task_id / "state.json"
+    path = Path(output_dir) / validate_task_id(task_id) / "state.json"
     if not path.is_file():
         return {}
     try:
@@ -70,12 +84,26 @@ def build_plan(
     base: str = "main",
     remote: str = "origin",
     open_pr: bool = True,
+    allow_empty: bool = False,
+    force: bool = False,
 ) -> List[List[str]]:
     branch = branch_name(task_id)
+    start_point = f"{remote}/{base}"
+    commit = ["git", "commit", "-m", title]
+    if allow_empty:
+        commit.append("--allow-empty")
     plan: List[List[str]] = [
-        ["git", "checkout", "-B", branch],
+        ["git", "fetch", remote, base],
+        [
+            "git",
+            "checkout",
+            "-B" if force else "-b",
+            branch,
+            "--no-track",
+            start_point,
+        ],
         ["git", "add", "-A"],
-        ["git", "commit", "-m", title],
+        commit,
         ["git", "push", "-u", remote, branch],
     ]
     if open_pr:
@@ -83,6 +111,25 @@ def build_plan(
             ["gh", "pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body]
         )
     return plan
+
+
+def _guard_module() -> Any:
+    path = Path(__file__).resolve().with_name("guard.py")
+    spec = importlib.util.spec_from_file_location("pipeline_guard_for_ship", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def finish_problems(task_id: str, output_dir: str = DEFAULT_OUTPUT_DIR) -> List[str]:
+    """Reasons the run is not safe to ship; empty when finish would print OK."""
+    validate_task_id(task_id)
+    result = _guard_module().evaluate_finish(task_id, output_dir)
+    if result.get("ok"):
+        return []
+    return list(result.get("problems") or ["guard.py finish did not pass"])
 
 
 def _run(cmd: List[str]) -> str:
@@ -116,12 +163,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--output-dir", default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--no-pr", action="store_true", help="push the branch without opening a PR")
     parser.add_argument("--allow-empty", action="store_true", help="commit even with a clean tree")
+    parser.add_argument("--force", action="store_true", help="reset an existing delivery branch")
     parser.add_argument("--dry-run", action="store_true", help="print the commands without running them")
     parser.add_argument("--verification", default=None, help="verification result to include in the PR body")
     args = parser.parse_args(argv)
 
+    try:
+        validate_task_id(args.task_id)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
     state = load_state(args.task_id, args.output_dir)
     phases = {name: entry.get("status", "pending") for name, entry in state.get("phases", {}).items()}
+
+    problems = finish_problems(args.task_id, args.output_dir)
+    if problems:
+        print("error: refusing to ship an unfinished run:", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return 1
 
     if args.body_file:
         body = Path(args.body_file).read_text(encoding="utf-8")
@@ -142,6 +203,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         base=args.base,
         remote=args.remote,
         open_pr=not args.no_pr,
+        allow_empty=args.allow_empty,
+        force=args.force,
     )
 
     if args.dry_run:

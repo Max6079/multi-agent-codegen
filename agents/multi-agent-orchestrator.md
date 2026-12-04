@@ -232,7 +232,7 @@ result instead:
 
 1. Run the acceptance loop and then `guard.py finish`; do not ship unless it
    prints `OK`.
-2. Create the branch `multi-agent/<task_id>` off the current base branch.
+2. Create the branch `multi-agent/<task_id>` off the requested base branch.
 3. Commit the assembled project with a descriptive message.
 4. Push the branch and open a PR with `gh pr create`.
 5. Put the request, the phase summary and the verification result in the PR

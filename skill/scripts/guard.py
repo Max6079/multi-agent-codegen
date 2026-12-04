@@ -53,6 +53,7 @@ CONTRACTS: Dict[str, Dict[str, Any]] = {
 
 OUTPUT_DIR = ".opencode/multi_agent_output"
 APPROVAL_THRESHOLD = 8.0
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 # Directories that are never part of the project tree for change detection.
 IGNORED_DIRS = {
@@ -118,6 +119,11 @@ def _safe_name(value: str) -> str:
 
 
 def _task_dir(output_dir: str, task_id: str) -> Path:
+    if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id):
+        raise ValueError(
+            f"invalid task id {task_id!r}; expected letters, digits, '.', '_' or '-' "
+            "(max 64 characters, must start with a letter or digit)"
+        )
     return Path(output_dir) / task_id
 
 
@@ -241,8 +247,17 @@ def _structural_problems(phase: str, report: Dict[str, Any]) -> List[str]:
     elif phase == "acceptance":
         if not isinstance(report.get("done"), bool):
             problems.append("`done` must be a boolean")
-        elif report["done"] is False and report.get("route") not in PHASES:
-            problems.append("`route` must name a phase when `done` is false")
+        else:
+            missing = report.get("missing")
+            if report["done"] is False:
+                if report.get("route") not in PHASES or report.get("route") == "acceptance":
+                    problems.append(
+                        "`route` must name a phase other than acceptance when `done` is false"
+                    )
+                if not isinstance(missing, list) or not missing:
+                    problems.append("`missing` must be a non-empty list when `done` is false")
+            elif isinstance(missing, list) and missing:
+                problems.append("`missing` must be empty when `done` is true")
     return problems
 
 
@@ -364,6 +379,41 @@ def evaluate_wave(
     }
 
 
+def _normalise_declared_path(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    text = value.strip().replace("\\", "/")
+    if not text:
+        return None
+    path = Path(text)
+    if path.is_absolute() or ".." in path.parts:
+        return None
+    relative = path.as_posix()
+    while relative.startswith("./"):
+        relative = relative[2:]
+    if not relative or relative == ".":
+        return None
+    return relative
+
+
+def _declared_file_problems(
+    child: str, report: Dict[str, Any], changes: List[str]
+) -> List[str]:
+    """Problems with the files a child claims it created or changed."""
+    declared = report.get("files")
+    if not isinstance(declared, list):
+        return []
+    changed = set(changes)
+    problems: List[str] = []
+    for item in declared:
+        relative = _normalise_declared_path(item)
+        if relative is None:
+            problems.append(f"{child}: invalid file path {item!r}")
+        elif relative not in changed:
+            problems.append(f"{child}: declared file `{relative}` was not created or changed")
+    return problems
+
+
 def start_wave(
     task_id: str,
     phase: str,
@@ -383,6 +433,14 @@ def start_wave(
             unique.append(child)
 
     root = Path(cwd).resolve()
+    task_dir = _task_dir(output_dir, task_id)
+    report_mtimes: Dict[str, Optional[int]] = {}
+    for child in unique:
+        path = report_path(task_dir, phase, child)
+        try:
+            report_mtimes[child] = path.stat().st_mtime_ns
+        except OSError:
+            report_mtimes[child] = None
     manifest: Dict[str, Any] = {
         "task_id": task_id,
         "phase": phase,
@@ -391,8 +449,9 @@ def start_wave(
         "started_at": _now(),
         "cwd": str(root),
         "snapshot": snapshot_tree(str(root)),
+        "report_mtimes": report_mtimes,
     }
-    _write_json(_manifest_path(_task_dir(output_dir, task_id), phase, wave), manifest)
+    _write_json(_manifest_path(task_dir, phase, wave), manifest)
     return manifest
 
 
@@ -438,13 +497,24 @@ def evaluate_wave_manifest(
     invalid: Dict[str, List[str]] = {}
     reports: Dict[str, Dict[str, Any]] = {}
 
+    previous_mtimes = manifest.get("report_mtimes")
+    if not isinstance(previous_mtimes, dict):
+        previous_mtimes = {}
+
     for child in children:
-        report, problems = _child_report(task_dir, phase, str(child))
+        child = str(child)
+        previous = previous_mtimes.get(child)
+        path = report_path(task_dir, phase, child)
+        if previous is not None and path.is_file() and path.stat().st_mtime_ns == previous:
+            invalid[child] = ["report is from a previous wave"]
+            missing.append(child)
+            continue
+        report, problems = _child_report(task_dir, phase, child)
         if problems:
-            invalid[str(child)] = problems
-            missing.append(str(child))
+            invalid[child] = problems
+            missing.append(child)
         elif report is not None:
-            reports[str(child)] = report
+            reports[child] = report
 
     if missing:
         details = [f"{child}: {', '.join(invalid.get(child, ['missing report']))}" for child in missing]
@@ -511,6 +581,24 @@ def evaluate_wave_manifest(
                 and bool(report["no_op_reason"].strip())
                 for report in reports.values()
             )
+        declared_problems: List[str] = []
+        for child, report in reports.items():
+            if phase == "optimize" and (
+                isinstance(report.get("no_op_reason"), str)
+                and report["no_op_reason"].strip()
+            ):
+                continue
+            declared_problems.extend(_declared_file_problems(child, report, changes))
+        if declared_problems:
+            return {
+                "decision": "retry",
+                "phase": phase,
+                "wave": wave,
+                "missing": [],
+                "invalid": {},
+                "problems": declared_problems,
+                "changed_files": changes,
+            }
         if not changes and not no_op:
             return {
                 "decision": "retry",
