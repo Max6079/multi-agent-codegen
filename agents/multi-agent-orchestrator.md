@@ -1,7 +1,7 @@
 ---
 description: Multi-agent orchestrator that runs the planner, researcher, worker, critic, optimizer, tester, aggregator and acceptor as parallel agent windows
 mode: primary
-model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+model: groq/openai/gpt-oss-120b
 color: "#bb9af7"
 permissions:
   - action: subagent

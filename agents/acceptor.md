@@ -1,7 +1,7 @@
 ---
 description: Acceptance Reviewer - checks the deliverable against the original request
 mode: subagent
-model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+model: groq/openai/gpt-oss-120b
 color: "#c0caf5"
 permissions:
   - action: edit

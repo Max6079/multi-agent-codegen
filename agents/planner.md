@@ -1,7 +1,7 @@
 ---
 description: Senior Software Architect - decomposes tasks into subtasks, creates execution plans
 mode: subagent
-model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+model: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
 color: "#7aa2f7"
 permissions:
   - action: edit

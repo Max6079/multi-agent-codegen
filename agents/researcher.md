@@ -1,7 +1,7 @@
 ---
 description: Technical Researcher - finds best practices, patterns, libraries for subtasks
 mode: subagent
-model: nvidia/stepfun-ai/step-5-preview
+model: groq/openai/gpt-oss-120b
 color: "#9d7cd8"
 permissions:
   - action: edit
