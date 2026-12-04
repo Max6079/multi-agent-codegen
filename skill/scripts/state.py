@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -44,6 +45,7 @@ PHASES: List[str] = [
 STATUSES = {"pending", "running", "done", "failed", "skipped"}
 FINISHED = {"done", "skipped"}
 DEFAULT_DIR = ".opencode/multi_agent_output"
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def _now() -> str:
@@ -51,6 +53,11 @@ def _now() -> str:
 
 
 def _task_dir(output_dir: str, task_id: str) -> Path:
+    if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id):
+        raise ValueError(
+            f"invalid task id {task_id!r}; expected letters, digits, '.', '_' or '-' "
+            "(max 64 characters, must start with a letter or digit)"
+        )
     return Path(output_dir) / task_id
 
 

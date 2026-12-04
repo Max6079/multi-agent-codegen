@@ -84,6 +84,12 @@ class StateTests(unittest.TestCase):
         state.init_state("task1", "ignored", self.dir)
         self.assertEqual(state.load(self.dir, "task1")["phases"]["plan"]["status"], "done")
 
+    def test_task_id_traversal_is_rejected(self):
+        for task_id in ("../escaped", "a/b", "a\\b", "..", ".hidden"):
+            with self.subTest(task_id=task_id):
+                with self.assertRaises(ValueError):
+                    state.init_state(task_id, "request", self.dir)
+
     def test_state_file_is_valid_json(self):
         path = state.state_path(self.dir, "task1")
         with open(path, encoding="utf-8") as handle:

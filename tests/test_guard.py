@@ -94,9 +94,29 @@ class ContractTests(unittest.TestCase):
     def test_acceptance_route_required_when_not_done(self):
         self.assertEqual(guard.validate_contract("acceptance", {"done": True}), [])
         self.assertTrue(guard.validate_contract("acceptance", {"done": False}))
+        self.assertTrue(
+            guard.validate_contract(
+                "acceptance", {"done": False, "route": "implement", "missing": ["x"]}
+            )
+            == []
+        )
+        self.assertTrue(
+            guard.validate_contract(
+                "acceptance", {"done": False, "route": "acceptance", "missing": ["x"]}
+            )
+        )
+        self.assertTrue(
+            guard.validate_contract(
+                "acceptance", {"done": False, "route": "implement", "missing": []}
+            )
+        )
+
+    def test_acceptance_done_requires_no_missing_items(self):
         self.assertEqual(
-            guard.validate_contract("acceptance", {"done": False, "route": "implement"}),
-            [],
+            guard.validate_contract("acceptance", {"done": True, "missing": []}), []
+        )
+        self.assertTrue(
+            guard.validate_contract("acceptance", {"done": True, "missing": ["DELETE route"]})
         )
 
     def test_optimize_no_op_reason_allows_empty_list(self):
@@ -357,9 +377,41 @@ class WaveManifestTests(unittest.TestCase):
         write_report(self.task_dir, "implement", "a", {"files": ["a.py"], "summary": "wrote a"})
         write_report(self.task_dir, "implement", "b", {"files": ["b.py"], "summary": "wrote b"})
         (self.dir / "a.py").write_text("x = 1\n", encoding="utf-8")
+        (self.dir / "b.py").write_text("y = 1\n", encoding="utf-8")
         result = self.check("implement", "w1")
         self.assertEqual(result["decision"], "proceed")
         self.assertIn("a.py", result["changed_files"])
+
+    def test_one_child_without_its_own_file_change_retries(self):
+        self.start("implement", "w1", ["a", "b"])
+        write_report(self.task_dir, "implement", "a", {"files": ["a.py"], "summary": "wrote a"})
+        write_report(self.task_dir, "implement", "b", {"files": ["b.py"], "summary": "wrote b"})
+        (self.dir / "a.py").write_text("x = 1\n", encoding="utf-8")
+        result = self.check("implement", "w1")
+        self.assertEqual(result["decision"], "retry")
+        self.assertTrue(any("b.py" in problem for problem in result["problems"]))
+
+    def test_report_reused_from_an_earlier_wave_is_rejected(self):
+        self.start("verify", "w1", ["t"])
+        write_report(
+            self.task_dir,
+            "verify",
+            "t",
+            {"status": "pass", "commands": [{"cmd": "pytest", "exit": 0}]},
+        )
+        self.assertEqual(self.check("verify", "w1")["decision"], "proceed")
+
+        self.start("verify", "w2", ["t"])
+        result = self.check("verify", "w2")
+        self.assertEqual(result["decision"], "wait")
+        self.assertEqual(result["missing"], ["t"])
+        self.assertIn("previous wave", " ".join(result["invalid"]["t"]))
+
+    def test_start_wave_rejects_task_id_traversal(self):
+        with self.assertRaises(ValueError):
+            guard.start_wave(
+                "../escaped", "implement", "w1", ["a"], cwd=self.cwd, output_dir=str(self.out)
+            )
 
     def test_wave_check_enforces_review_quality(self):
         self.start("review", "w1", ["c"])
@@ -549,6 +601,22 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_invalid_acceptance_report_retries(self):
         result = guard.evaluate_acceptance("not json", round_number=1, max_rounds=2)
+        self.assertEqual(result["decision"], "retry")
+
+    def test_acceptance_cannot_route_to_itself(self):
+        report = '{"done": false, "route": "acceptance", "missing": ["x"]}'
+        result = guard.evaluate_acceptance(report, round_number=1, max_rounds=2)
+        self.assertEqual(result["decision"], "retry")
+
+    def test_done_true_with_missing_items_retries(self):
+        report = '{"done": true, "missing": ["DELETE route missing"]}'
+        result = guard.evaluate_acceptance(report, round_number=1, max_rounds=2)
+        self.assertEqual(result["decision"], "retry")
+        self.assertIn("DELETE route missing", result["missing"])
+
+    def test_not_done_without_missing_items_retries(self):
+        report = '{"done": false, "route": "implement"}'
+        result = guard.evaluate_acceptance(report, round_number=1, max_rounds=2)
         self.assertEqual(result["decision"], "retry")
 
 
