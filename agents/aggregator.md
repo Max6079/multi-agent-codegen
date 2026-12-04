@@ -1,7 +1,7 @@
 ---
 description: Integration Lead - combines all components into final deliverable
 mode: subagent
-model: opencode/deepseek-v4.1-flash-free
+model: groq/openai/gpt-oss-20b
 color: "#7dcfff"
 permissions:
   - action: subagent

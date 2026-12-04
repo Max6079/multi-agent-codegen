@@ -7,7 +7,7 @@ author: "Max6079"
 subagents:
   - name: "planner"
     description: "Senior Software Architect - decomposes tasks into subtasks, creates execution plans"
-    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    model: "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
     temperature: 0.3
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -23,7 +23,7 @@ subagents:
 
   - name: "researcher"
     description: "Technical Researcher - finds best practices, patterns, libraries for subtasks"
-    model: "nvidia/stepfun-ai/step-5-preview"
+    model: "groq/openai/gpt-oss-120b"
     temperature: 0.4
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell", "webfetch", "websearch"]
@@ -39,7 +39,7 @@ subagents:
 
   - name: "worker"
     description: "Expert Software Engineer - implements code for assigned subtasks"
-    model: "nvidia/nvidia/nemotron-3.5-bolt-e4b"
+    model: "groq/openai/gpt-oss-20b"
     temperature: 0.5
     max_tokens: 8192
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -56,7 +56,7 @@ subagents:
 
   - name: "critic"
     description: "Senior Code Reviewer - reviews code for correctness, security, performance"
-    model: "nvidia/mistralai/mistral-large-4-1t-a52b"
+    model: "groq/openai/gpt-oss-120b"
     temperature: 0.2
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -88,7 +88,7 @@ subagents:
 
   - name: "tester"
     description: "Test Engineer - runs build, tests and lint, reports pass/fail"
-    model: "nvidia/mistralai/mistral-large-4-1t-a52b"
+    model: "groq/openai/gpt-oss-20b"
     temperature: 0.1
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -104,7 +104,7 @@ subagents:
 
   - name: "aggregator"
     description: "Integration Lead - combines all components into final deliverable"
-    model: "opencode/deepseek-v4.1-flash-free"
+    model: "groq/openai/gpt-oss-20b"
     temperature: 0.2
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -120,7 +120,7 @@ subagents:
 
   - name: "acceptor"
     description: "Acceptance Reviewer - checks the deliverable against the original request"
-    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    model: "groq/openai/gpt-oss-120b"
     temperature: 0.0
     max_tokens: 4096
     tools: ["read", "grep", "glob", "shell"]

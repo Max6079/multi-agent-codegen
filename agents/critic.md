@@ -1,7 +1,7 @@
 ---
 description: Senior Code Reviewer - reviews code for correctness, security, performance
 mode: subagent
-model: nvidia/mistralai/mistral-large-4-1t-a52b
+model: groq/openai/gpt-oss-120b
 color: "#f7768e"
 permissions:
   - action: edit
