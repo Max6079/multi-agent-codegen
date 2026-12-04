@@ -432,6 +432,49 @@ def _declared_file_problems(
     return problems
 
 
+def _wave_manifests_for_phase(
+    task_dir: Path, phase: str
+) -> List[Tuple[Dict[str, Any], Path]]:
+    """Every saved wave manifest for a phase, oldest first."""
+    phase_dir = task_dir / "waves" / phase
+    found: List[Tuple[Dict[str, Any], Path]] = []
+    if not phase_dir.is_dir():
+        return found
+    for path in sorted(phase_dir.glob("*.json")):
+        manifest = _read_json(path)
+        if manifest is not None:
+            found.append((manifest, path))
+    found.sort(key=lambda item: (str(item[0].get("started_at") or ""), str(item[1])))
+    return found
+
+
+def _require_previous_wave_complete(
+    task_dir: Path, phase: str, current_wave: str
+) -> None:
+    """Refuse to start a new wave until the previous wave's reports are read.
+
+    A wave counts as read when every expected child report exists, is valid
+    and the wave as a whole evaluates to ``proceed``. This stops code from
+    slipping into a new wave before the previous wave was reviewed.
+    """
+    previous = [
+        manifest
+        for manifest, _ in _wave_manifests_for_phase(task_dir, phase)
+        if str(manifest.get("wave")) != current_wave
+    ]
+    if not previous:
+        return  # first wave of this phase: nothing to read yet
+    last = previous[-1]
+    result = evaluate_wave_manifest(last, task_dir, check_quality=True)
+    if result["decision"] == "proceed":
+        return
+    reason = ", ".join(result.get("problems") or []) or "incomplete"
+    raise ValueError(
+        "cannot start wave %s for %s: previous wave %s has not been read yet (%s)"
+        % (current_wave, phase, last.get("wave"), reason)
+    )
+
+
 def start_wave(
     task_id: str,
     phase: str,
@@ -452,6 +495,7 @@ def start_wave(
 
     root = Path(cwd).resolve()
     task_dir = _task_dir(output_dir, task_id)
+    _require_previous_wave_complete(task_dir, phase, wave)
     report_mtimes: Dict[str, Optional[int]] = {}
     for child in unique:
         path = report_path(task_dir, phase, child)

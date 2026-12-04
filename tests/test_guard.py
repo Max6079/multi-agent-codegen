@@ -449,6 +449,28 @@ class WaveManifestTests(unittest.TestCase):
         manifest = self.start("implement", "w1", ["a"])
         self.assertEqual(manifest["mode"], "bugfix")
 
+    def test_start_wave_first_wave_is_allowed(self):
+        manifest = self.start("implement", "w1", ["a"])
+        self.assertEqual(manifest["children"], ["a"])
+
+    def test_start_wave_blocks_until_previous_wave_is_read(self):
+        self.start("implement", "w1", ["a"])
+        with self.assertRaises(ValueError) as ctx:
+            self.start("implement", "w2", ["a"])
+        self.assertIn("previous wave", str(ctx.exception))
+        self.assertIn("not been read yet", str(ctx.exception))
+
+    def test_start_wave_allows_after_previous_wave_complete(self):
+        self.start("implement", "w1", ["a"])
+        write_report(
+            self.task_dir, "implement", "a", {"files": ["a.py"], "summary": "wrote a"}
+        )
+        (self.dir / "a.py").write_text("x = 1\n", encoding="utf-8")
+        self.assertEqual(self.check("implement", "w1")["decision"], "proceed")
+        manifest = self.start("implement", "w2", ["a"])
+        self.assertEqual(manifest["wave"], "w2")
+        self.assertEqual(manifest["children"], ["a"])
+
     def test_optimize_no_op_with_a_reason_proceeds(self):
         self.write_state("feature")
         self.start("optimize", "w1", ["o"])
