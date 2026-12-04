@@ -184,9 +184,38 @@ alone.
 `-Check` ignores line-ending-only differences and exits non-zero when the live
 build really differs from the checkout.
 
+### Install with your AI agent
+
+You can skip the manual steps and let your own coding agent install it. Paste
+this prompt into OpenCode (or any agent with terminal access):
+
+```text
+Install the multi-agent-codegen skill for OpenCode from
+https://github.com/Max6079/multi-agent-codegen
+
+1. Clone the repository into a temporary directory and work there.
+2. Detect where this OpenCode install reads skills from:
+   ~/.config/opencode/skills or the legacy ~/.opencode/skill.
+   If you are unsure, install into both.
+3. Copy:
+   - skill/                        -> <config>/skills/multi_agent_codegen
+   - agents/*.md                   -> <config>/agents/
+   - commands/multi_agent_codegen  -> <config>/commands/multi_agent_codegen
+   On Windows you can run scripts/install.ps1 from the clone instead of
+   copying by hand.
+4. Never overwrite or delete
+   <config>/skills/multi_agent_codegen/.opencode/multi_agent_output
+   (existing run checkpoints).
+5. List the files you wrote and do not change any other OpenCode settings.
+6. When finished, tell me to restart OpenCode or run /reload.
+```
+
+The agent only needs network access and permission to write to your OpenCode
+config directory. Review the file list it prints before restarting.
+
 ### Manual install
 
-### Windows (PowerShell)
+#### Windows (PowerShell)
 
 ```powershell
 $repo = "C:\path\to\multi-agent-codegen"
@@ -197,7 +226,7 @@ Copy-Item "$repo\agents\*" "$cfg\agents" -Force
 Copy-Item "$repo\commands\multi_agent_codegen" "$cfg\commands\multi_agent_codegen" -Recurse -Force
 ```
 
-### macOS / Linux
+#### macOS / Linux
 
 ```bash
 repo=/path/to/multi-agent-codegen
