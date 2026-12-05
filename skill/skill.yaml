@@ -1,13 +1,13 @@
 name: "multi_agent_codegen"
-version: "1.3.0"
-description: "Multi-agent code generation system with task modes (new, feature, bugfix), parallel fan-out/fan-in, iterative refinement, a verification gate and resumable checkpoints"
+version: "1.2.0"
+description: "Multi-agent code generation system with parallel fan-out/fan-in, iterative refinement, a verification gate and resumable checkpoints"
 author: "Max6079"
 
 # Subagents define the specialized roles
 subagents:
   - name: "planner"
     description: "Senior Software Architect - decomposes tasks into subtasks, creates execution plans"
-    model: "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
     temperature: 0.3
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -23,7 +23,7 @@ subagents:
 
   - name: "researcher"
     description: "Technical Researcher - finds best practices, patterns, libraries for subtasks"
-    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    model: "nvidia/stepfun-ai/step-5-preview"
     temperature: 0.4
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell", "webfetch", "websearch"]
@@ -39,7 +39,7 @@ subagents:
 
   - name: "worker"
     description: "Expert Software Engineer - implements code for assigned subtasks"
-    model: "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+    model: "nvidia/nvidia/nemotron-3.5-bolt-e4b"
     temperature: 0.5
     max_tokens: 8192
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -56,7 +56,7 @@ subagents:
 
   - name: "critic"
     description: "Senior Code Reviewer - reviews code for correctness, security, performance"
-    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    model: "nvidia/mistralai/mistral-large-4-1t-a52b"
     temperature: 0.2
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -88,7 +88,7 @@ subagents:
 
   - name: "tester"
     description: "Test Engineer - runs build, tests and lint, reports pass/fail"
-    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    model: "nvidia/mistralai/mistral-large-4-1t-a52b"
     temperature: 0.1
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -104,7 +104,7 @@ subagents:
 
   - name: "aggregator"
     description: "Integration Lead - combines all components into final deliverable"
-    model: "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    model: "opencode/deepseek-v4.1-flash-free"
     temperature: 0.2
     max_tokens: 4096
     tools: ["read", "write", "edit", "grep", "glob", "shell"]
@@ -138,32 +138,39 @@ subagents:
 commands:
   - name: "generate"
     description: "Generate code using the multi-agent system"
-    usage: "/multi_agent_codegen:generate [--mode auto|new|feature|bugfix] <request>"
-    example: "/multi_agent_codegen:generate --mode bugfix \"Fix the 500 on POST /tasks when title is missing\""
+    usage: "/multi_agent_codegen:generate <request>"
+    example: "/multi_agent_codegen:generate \"Create a REST API for task management with users, projects, tasks\""
+    handler: "generate_code"
 
   - name: "demo"
     description: "Run a demonstration of the multi-agent system"
     usage: "/multi_agent_codegen:demo"
+    handler: "run_demo"
 
   - name: "list-agents"
     description: "List all configured agents and their models"
     usage: "/multi_agent_codegen:list-agents"
+    handler: "list_agents"
 
   - name: "verify"
     description: "Run only the verification gate on the current project"
     usage: "/multi_agent_codegen:verify"
+    handler: "verify_code"
 
   - name: "resume"
     description: "Resume an interrupted run from its last checkpoint"
     usage: "/multi_agent_codegen:resume <task_id>"
+    handler: "resume_code"
 
   - name: "pr"
     description: "Run the pipeline and open a pull request with the result"
-    usage: "/multi_agent_codegen:pr [--mode auto|new|feature|bugfix] <request>"
+    usage: "/multi_agent_codegen:pr <request>"
+    handler: "generate_and_pr"
 
   - name: "doctor"
     description: "Check that the installation is complete and consistent"
     usage: "/multi_agent_codegen:doctor"
+    handler: "doctor"
 
 # Configuration
 config:
@@ -200,33 +207,7 @@ config:
   guardrails:
     enabled: true
     max_agent_retries: 2
-    require_file_changes: true   # implement always; optimize follows the task mode
-
-  # Task modes: how much process a request gets. `auto` resolves to `new`,
-  # `feature` or `bugfix` from the request and the repository before the run
-  # starts, and is recorded in the checkpoint. A mode never weakens a
-  # guardrail; it only sizes the plan, scopes the change and decides which
-  # phases may be skipped.
-  task_modes:
-    default: "auto"
-    new:
-      planner_subtasks: [2, 6]
-      optimize: "run"              # the phase runs; a no-op needs a reason
-      optimize_scope: "full"
-      docs: "full"
-      refinement_iterations: 2
-    feature:
-      planner_subtasks: [1, 4]
-      optimize: "run"
-      optimize_scope: "changed"    # only the code the request touches
-      docs: "additive"
-      refinement_iterations: 2
-    bugfix:
-      planner_subtasks: [1, 2]
-      optimize: "skip"             # phase is checkpointed as skipped
-      optimize_scope: "none"
-      docs: "none"
-      refinement_iterations: 1
+    require_file_changes: true
 
   # End-of-pipeline acceptance loop
   acceptance:

@@ -1,7 +1,7 @@
 ---
 description: Test Engineer - runs build, tests and lint, reports pass/fail with logs
 mode: subagent
-model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+model: nvidia/mistralai/mistral-large-4-1t-a52b
 color: "#ff9e64"
 permissions:
   - action: subagent

@@ -244,8 +244,8 @@ config keys, only the hardcoded `APPROVAL_THRESHOLD` and defaults.
 line 46)
 
 **What is wrong:** `SKILL_FILES` omits `scripts/guard.py`,
-`scripts/sync_models.py`, `scripts/pipeline_config.py` and `commands.py`.
-`EXPECTED_COMMANDS` omits the shipped `doctor` command. A missing
+`scripts/sync_models.py`, `scripts/pipeline_config.py`, `handlers.py` and
+`commands.py`. `EXPECTED_COMMANDS` omits the shipped `doctor` command. A missing
 or broken `guard.py` (now central to the pipeline) would not fail doctor.
 
 **How confirmed:**
@@ -314,10 +314,6 @@ The source contains `import yaml` in `load_config`.
 verify, return a non-zero status, and replace the PyYAML dependency with the
 existing stdlib config reader.
 
-**Status:** resolved by deletion. `skill/handlers.py` was removed along with
-its `handler:` metadata and the doctor check that looked for it; the live
-pipeline never imported it.
-
 ## Low
 
 ### 16. `skill/README.md` contradicts the current model/state layout
@@ -376,7 +372,3 @@ commands and roles.
 
 **Proposed fix:** remove the stale legacy registry or generate it from
 `skill.yaml`/`models.yaml` so it cannot drift.
-
-**Status:** partly resolved. The `handler:` entries that pointed at the deleted
-`skill/handlers.py` were removed. The registry still lists fewer commands and
-roles than `skill.yaml` and the shipped command files.

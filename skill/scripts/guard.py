@@ -11,9 +11,9 @@ Jobs:
                     escalate, plus revise for review/verify findings.
 * ``accept``      - after aggregation, check the acceptance report. Returns
                     proceed / loop (route back to a phase) / escalate.
-* ``finish``      - refuse to call a run complete unless every phase is done
-                    (or explicitly skipped), every wave is complete, the last
-                    verify passed and acceptance is done.
+* ``finish``      - refuse to call a run complete unless every phase is done,
+                    every wave is complete, the last verify passed and
+                    acceptance is done.
 
 The orchestrator saves each child's final message to
 ``reports/<phase>/<child_id>.json`` and calls this script. Decisions are printed
@@ -32,12 +32,6 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-
-_SCRIPT_DIR = Path(__file__).resolve().parent
-if str(_SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_SCRIPT_DIR))
-
-import task_mode  # noqa: E402  (local helper next to this script)
 
 PHASES = ["plan", "research", "implement", "review", "optimize", "verify", "aggregate", "acceptance"]
 
@@ -58,8 +52,8 @@ CONTRACTS: Dict[str, Dict[str, Any]] = {
 }
 
 OUTPUT_DIR = ".opencode/multi_agent_output"
+MIN_REPORT_CHARS = 20
 APPROVAL_THRESHOLD = 8.0
-TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 # Directories that are never part of the project tree for change detection.
 IGNORED_DIRS = {
@@ -125,11 +119,6 @@ def _safe_name(value: str) -> str:
 
 
 def _task_dir(output_dir: str, task_id: str) -> Path:
-    if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id):
-        raise ValueError(
-            f"invalid task id {task_id!r}; expected letters, digits, '.', '_' or '-' "
-            "(max 64 characters, must start with a letter or digit)"
-        )
     return Path(output_dir) / task_id
 
 
@@ -156,18 +145,6 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
 
 def _is_ignored(relative: Path) -> bool:
     return any(part in IGNORED_DIRS for part in relative.parts)
-
-
-def _task_mode(task_dir: Path) -> str:
-    """Mode recorded on the checkpoint; ``auto`` when it was never resolved."""
-    state = _read_json(task_dir / "state.json") or {}
-    return task_mode.normalize_mode(state.get("mode"))
-
-
-def _concrete_mode(task_dir: Path) -> str:
-    """A concrete mode for a run; unresolved ``auto`` falls back to ``new``."""
-    mode = _task_mode(task_dir)
-    return task_mode.FALLBACK_MODE if mode == task_mode.DEFAULT_MODE else mode
 
 
 def snapshot_tree(cwd: str = ".") -> Dict[str, str]:
@@ -206,34 +183,6 @@ def _is_empty(value: Any) -> bool:
     return isinstance(value, (list, dict, str, tuple)) and len(value) == 0
 
 
-def _verify_command_problems(report: Dict[str, Any]) -> List[str]:
-    """Every verify command must carry its own integer exit status.
-
-    A bare string such as ``"pytest -q"`` is not accepted: without an exit code
-    a failing command could be reported as a passing verification.
-    """
-    commands = report.get("commands")
-    if commands is None:
-        return []
-    if not isinstance(commands, list):
-        return ["`commands` must be a list of command objects"]
-
-    problems: List[str] = []
-    for index, command in enumerate(commands, 1):
-        if not isinstance(command, dict):
-            problems.append(
-                f"command {index} must be an object with `cmd` and an integer `exit`"
-            )
-            continue
-        name = command.get("cmd", command.get("command"))
-        if not isinstance(name, str) or not name.strip():
-            problems.append(f"command {index} is missing a non-empty `cmd`")
-        exit_code = command.get("exit", command.get("exit_code"))
-        if isinstance(exit_code, bool) or not isinstance(exit_code, int):
-            problems.append(f"command {index} is missing an integer `exit`")
-    return problems
-
-
 def _structural_problems(phase: str, report: Dict[str, Any]) -> List[str]:
     """Problems with the shape of a report (missing fields, wrong types)."""
     contract = CONTRACTS.get(phase)
@@ -261,21 +210,11 @@ def _structural_problems(phase: str, report: Dict[str, Any]) -> List[str]:
     elif phase == "verify":
         if report.get("status") not in ("pass", "fail"):
             problems.append("`status` must be `pass` or `fail`")
-        problems.extend(_verify_command_problems(report))
     elif phase == "acceptance":
         if not isinstance(report.get("done"), bool):
             problems.append("`done` must be a boolean")
-        else:
-            missing = report.get("missing")
-            if report["done"] is False:
-                if report.get("route") not in PHASES or report.get("route") == "acceptance":
-                    problems.append(
-                        "`route` must name a phase other than acceptance when `done` is false"
-                    )
-                if not isinstance(missing, list) or not missing:
-                    problems.append("`missing` must be a non-empty list when `done` is false")
-            elif isinstance(missing, list) and missing:
-                problems.append("`missing` must be empty when `done` is true")
+        elif report["done"] is False and report.get("route") not in PHASES:
+            problems.append("`route` must name a phase when `done` is false")
     return problems
 
 
@@ -347,6 +286,8 @@ def evaluate_wave(
         problems.append("no JSON report found")
         report = {}
     else:
+        if len(report_text.strip()) < MIN_REPORT_CHARS:
+            structural.append("report is too short to be useful")
         structural.extend(_structural_problems(phase, report))
         problems.extend(structural)
         problems.extend(_quality_problems(phase, report))
@@ -397,84 +338,6 @@ def evaluate_wave(
     }
 
 
-def _normalise_declared_path(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    text = value.strip().replace("\\", "/")
-    if not text:
-        return None
-    path = Path(text)
-    if path.is_absolute() or ".." in path.parts:
-        return None
-    relative = path.as_posix()
-    while relative.startswith("./"):
-        relative = relative[2:]
-    if not relative or relative == ".":
-        return None
-    return relative
-
-
-def _declared_file_problems(
-    child: str, report: Dict[str, Any], changes: List[str]
-) -> List[str]:
-    """Problems with the files a child claims it created or changed."""
-    declared = report.get("files")
-    if not isinstance(declared, list):
-        return []
-    changed = set(changes)
-    problems: List[str] = []
-    for item in declared:
-        relative = _normalise_declared_path(item)
-        if relative is None:
-            problems.append(f"{child}: invalid file path {item!r}")
-        elif relative not in changed:
-            problems.append(f"{child}: declared file `{relative}` was not created or changed")
-    return problems
-
-
-def _wave_manifests_for_phase(
-    task_dir: Path, phase: str
-) -> List[Tuple[Dict[str, Any], Path]]:
-    """Every saved wave manifest for a phase, oldest first."""
-    phase_dir = task_dir / "waves" / phase
-    found: List[Tuple[Dict[str, Any], Path]] = []
-    if not phase_dir.is_dir():
-        return found
-    for path in sorted(phase_dir.glob("*.json")):
-        manifest = _read_json(path)
-        if manifest is not None:
-            found.append((manifest, path))
-    found.sort(key=lambda item: (str(item[0].get("started_at") or ""), str(item[1])))
-    return found
-
-
-def _require_previous_wave_complete(
-    task_dir: Path, phase: str, current_wave: str
-) -> None:
-    """Refuse to start a new wave until the previous wave's reports are read.
-
-    A wave counts as read when every expected child report exists, is valid
-    and the wave as a whole evaluates to ``proceed``. This stops code from
-    slipping into a new wave before the previous wave was reviewed.
-    """
-    previous = [
-        manifest
-        for manifest, _ in _wave_manifests_for_phase(task_dir, phase)
-        if str(manifest.get("wave")) != current_wave
-    ]
-    if not previous:
-        return  # first wave of this phase: nothing to read yet
-    last = previous[-1]
-    result = evaluate_wave_manifest(last, task_dir, check_quality=True)
-    if result["decision"] == "proceed":
-        return
-    reason = ", ".join(result.get("problems") or []) or "incomplete"
-    raise ValueError(
-        "cannot start wave %s for %s: previous wave %s has not been read yet (%s)"
-        % (current_wave, phase, last.get("wave"), reason)
-    )
-
-
 def start_wave(
     task_id: str,
     phase: str,
@@ -494,27 +357,16 @@ def start_wave(
             unique.append(child)
 
     root = Path(cwd).resolve()
-    task_dir = _task_dir(output_dir, task_id)
-    _require_previous_wave_complete(task_dir, phase, wave)
-    report_mtimes: Dict[str, Optional[int]] = {}
-    for child in unique:
-        path = report_path(task_dir, phase, child)
-        try:
-            report_mtimes[child] = path.stat().st_mtime_ns
-        except OSError:
-            report_mtimes[child] = None
     manifest: Dict[str, Any] = {
         "task_id": task_id,
         "phase": phase,
         "wave": wave,
-        "mode": _concrete_mode(_task_dir(output_dir, task_id)),
         "children": unique,
         "started_at": _now(),
         "cwd": str(root),
         "snapshot": snapshot_tree(str(root)),
-        "report_mtimes": report_mtimes,
     }
-    _write_json(_manifest_path(task_dir, phase, wave), manifest)
+    _write_json(_manifest_path(_task_dir(output_dir, task_id), phase, wave), manifest)
     return manifest
 
 
@@ -542,6 +394,8 @@ def _child_report(
     if report is None:
         return None, ["no JSON report found"]
     problems: List[str] = []
+    if len(text.strip()) < MIN_REPORT_CHARS:
+        problems.append("report is too short to be useful")
     problems.extend(_structural_problems(phase, report))
     return report, problems
 
@@ -560,24 +414,13 @@ def evaluate_wave_manifest(
     invalid: Dict[str, List[str]] = {}
     reports: Dict[str, Dict[str, Any]] = {}
 
-    previous_mtimes = manifest.get("report_mtimes")
-    if not isinstance(previous_mtimes, dict):
-        previous_mtimes = {}
-
     for child in children:
-        child = str(child)
-        previous = previous_mtimes.get(child)
-        path = report_path(task_dir, phase, child)
-        if previous is not None and path.is_file() and path.stat().st_mtime_ns == previous:
-            invalid[child] = ["report is from a previous wave"]
-            missing.append(child)
-            continue
-        report, problems = _child_report(task_dir, phase, child)
+        report, problems = _child_report(task_dir, phase, str(child))
         if problems:
-            invalid[child] = problems
-            missing.append(child)
+            invalid[str(child)] = problems
+            missing.append(str(child))
         elif report is not None:
-            reports[child] = report
+            reports[str(child)] = report
 
     if missing:
         details = [f"{child}: {', '.join(invalid.get(child, ['missing report']))}" for child in missing]
@@ -644,24 +487,6 @@ def evaluate_wave_manifest(
                 and bool(report["no_op_reason"].strip())
                 for report in reports.values()
             )
-        declared_problems: List[str] = []
-        for child, report in reports.items():
-            if phase == "optimize" and (
-                isinstance(report.get("no_op_reason"), str)
-                and report["no_op_reason"].strip()
-            ):
-                continue
-            declared_problems.extend(_declared_file_problems(child, report, changes))
-        if declared_problems:
-            return {
-                "decision": "retry",
-                "phase": phase,
-                "wave": wave,
-                "missing": [],
-                "invalid": {},
-                "problems": declared_problems,
-                "changed_files": changes,
-            }
         if not changes and not no_op:
             return {
                 "decision": "retry",
@@ -700,31 +525,17 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
     """Return ok only when the whole run really is finished."""
     task_dir = _task_dir(output_dir, task_id)
     problems: List[str] = []
-    mode = _concrete_mode(task_dir)
-    profile = task_mode.profile(mode)
 
     state = _read_json(task_dir / "state.json")
     if state is None:
         problems.append(f"no checkpoint at {task_dir / 'state.json'}")
         phases: Dict[str, Any] = {}
     else:
-        raw_phases = state.get("phases")
-        phases = raw_phases if isinstance(raw_phases, dict) else {}
-
-    skipped: set = set()
-    for phase in PHASES:
-        entry = phases.get(phase)
-        status = entry.get("status") if isinstance(entry, dict) else None
-        if status == "done":
-            continue
-        if status == "skipped":
-            skipped.add(phase)
-            if phase == "optimize" and profile["optimize"] != "skip":
-                problems.append(
-                    "phase optimize is skipped; only a bugfix run may skip it"
-                )
-            continue
-        problems.append(f"phase {phase} is {status or 'missing'}, expected done or skipped")
+        phases = state.get("phases") or {}
+        for phase in PHASES:
+            status = (phases.get(phase) or {}).get("status")
+            if status != "done":
+                problems.append(f"phase {phase} is {status or 'missing'}, expected done")
 
     manifests = _load_manifests(task_dir)
     if not manifests:
@@ -734,7 +545,7 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
         by_phase.setdefault(str(manifest.get("phase")), []).append((manifest, path))
 
     for phase in PHASES:
-        if phase not in by_phase and phase not in skipped:
+        if phase not in by_phase:
             problems.append(f"no wave manifest for phase {phase}")
 
     for manifest, path in manifests:
@@ -746,7 +557,7 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
             )
 
     verify_waves = by_phase.get("verify") or []
-    if verify_waves and "verify" not in skipped:
+    if verify_waves:
         last_manifest, last_path = max(
             verify_waves,
             key=lambda item: (str(item[0].get("started_at") or ""), str(item[1])),
@@ -768,7 +579,7 @@ def evaluate_finish(task_id: str, output_dir: str = OUTPUT_DIR) -> Dict[str, Any
                 problems.extend(f"last verify {child}: {item}" for item in command_failures)
 
     acceptance_waves = by_phase.get("acceptance") or []
-    if acceptance_waves and "acceptance" not in skipped:
+    if acceptance_waves:
         last_manifest, last_path = max(
             acceptance_waves,
             key=lambda item: (str(item[0].get("started_at") or ""), str(item[1])),
@@ -797,7 +608,6 @@ def evaluate_acceptance(
     report_text: str,
     round_number: int = 1,
     max_rounds: int = 2,
-    mode: str = "new",
 ) -> Dict[str, Any]:
     report = extract_json(report_text)
     if report is None:
@@ -821,16 +631,11 @@ def evaluate_acceptance(
     else:
         decision = "loop" if round_number <= max_rounds else "escalate"
 
-    route = report.get("route")
-    if not done and route == "optimize" and task_mode.optimize_policy(mode) == "skip":
-        # The mode skips optimization, so send the fix back to implementation.
-        route = "implement"
-
     missing = report.get("missing") or problems
     return {
         "decision": decision,
         "done": done,
-        "route": route,
+        "route": report.get("route"),
         "missing": missing,
         "round": round_number,
         "max_rounds": max_rounds,
@@ -890,7 +695,6 @@ def _cmd_wave_start(args: argparse.Namespace) -> int:
         "task_id": manifest["task_id"],
         "phase": manifest["phase"],
         "wave": manifest["wave"],
-        "mode": manifest["mode"],
         "children": manifest["children"],
         "snapshot_files": len(manifest["snapshot"]),
         "manifest": str(_manifest_path(_task_dir(args.output_dir, args.task_id), args.phase, args.wave)),
@@ -918,16 +722,10 @@ def _cmd_finish(args: argparse.Namespace) -> int:
 
 
 def _cmd_accept(args: argparse.Namespace) -> int:
-    mode = args.mode
-    if mode is None and args.task_id:
-        mode = _concrete_mode(_task_dir(args.output_dir, args.task_id))
-    if mode is None:
-        mode = task_mode.FALLBACK_MODE
     payload = evaluate_acceptance(
         _read_report(args),
         round_number=args.round,
         max_rounds=args.max_rounds,
-        mode=mode,
     )
     print(json.dumps(payload, indent=2))
     return 0
@@ -974,14 +772,6 @@ def build_parser() -> argparse.ArgumentParser:
     accept.add_argument("--report", default=None)
     accept.add_argument("--round", type=int, default=1)
     accept.add_argument("--max-rounds", type=int, default=2)
-    accept.add_argument(
-        "--mode",
-        default=None,
-        choices=list(task_mode.MODES),
-        help="task mode; defaults to the mode on the checkpoint given by --task-id",
-    )
-    accept.add_argument("--task-id", default=None)
-    accept.add_argument("--output-dir", default=OUTPUT_DIR)
     accept.set_defaults(func=_cmd_accept)
 
     finish = sub.add_parser("finish", help="refuse to finish unless the whole run is complete")

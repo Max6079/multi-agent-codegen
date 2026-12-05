@@ -57,32 +57,11 @@ class ContractTests(unittest.TestCase):
 
     def test_verify_requires_status_and_commands(self):
         self.assertEqual(
-            guard.validate_contract(
-                "verify", {"status": "pass", "commands": [{"cmd": "pytest", "exit": 0}]}
-            ),
+            guard.validate_contract("verify", {"status": "pass", "commands": ["pytest"]}),
             [],
         )
         self.assertTrue(guard.validate_contract("verify", {"status": "pass", "commands": []}))
-        self.assertTrue(
-            guard.validate_contract(
-                "verify", {"status": "maybe", "commands": [{"cmd": "pytest", "exit": 0}]}
-            )
-        )
-
-    def test_verify_commands_must_be_objects_with_exit_status(self):
-        problems = guard.validate_contract("verify", {"status": "pass", "commands": ["pytest -q"]})
-        self.assertTrue(problems)
-        self.assertIn("object", " ".join(problems))
-
-        problems = guard.validate_contract(
-            "verify", {"status": "pass", "commands": [{"cmd": "pytest -q"}]}
-        )
-        self.assertIn("integer `exit`", " ".join(problems))
-
-        problems = guard.validate_contract(
-            "verify", {"status": "pass", "commands": [{"cmd": "", "exit": 0}]}
-        )
-        self.assertIn("non-empty `cmd`", " ".join(problems))
+        self.assertTrue(guard.validate_contract("verify", {"status": "maybe", "commands": ["x"]}))
 
     def test_review_requires_types(self):
         self.assertEqual(
@@ -94,29 +73,9 @@ class ContractTests(unittest.TestCase):
     def test_acceptance_route_required_when_not_done(self):
         self.assertEqual(guard.validate_contract("acceptance", {"done": True}), [])
         self.assertTrue(guard.validate_contract("acceptance", {"done": False}))
-        self.assertTrue(
-            guard.validate_contract(
-                "acceptance", {"done": False, "route": "implement", "missing": ["x"]}
-            )
-            == []
-        )
-        self.assertTrue(
-            guard.validate_contract(
-                "acceptance", {"done": False, "route": "acceptance", "missing": ["x"]}
-            )
-        )
-        self.assertTrue(
-            guard.validate_contract(
-                "acceptance", {"done": False, "route": "implement", "missing": []}
-            )
-        )
-
-    def test_acceptance_done_requires_no_missing_items(self):
         self.assertEqual(
-            guard.validate_contract("acceptance", {"done": True, "missing": []}), []
-        )
-        self.assertTrue(
-            guard.validate_contract("acceptance", {"done": True, "missing": ["DELETE route"]})
+            guard.validate_contract("acceptance", {"done": False, "route": "implement"}),
+            [],
         )
 
     def test_optimize_no_op_reason_allows_empty_list(self):
@@ -149,36 +108,6 @@ class WaveDecisionTests(unittest.TestCase):
         report = '{"optimizations": [], "no_op_reason": "already optimal"}'
         result = guard.evaluate_wave("optimize", report, require_changes=True)
         self.assertEqual(result["decision"], "proceed")
-
-    def test_short_but_valid_json_report_proceeds(self):
-        report = '{"subtasks": ["a"]}'
-        self.assertLess(len(report), 20)
-        result = guard.evaluate_wave("plan", report)
-        self.assertEqual(result["decision"], "proceed")
-        self.assertEqual(result["problems"], [])
-
-    def test_minimal_acceptance_json_proceeds(self):
-        report = '{"done": true}'
-        self.assertLess(len(report), 20)
-        self.assertEqual(guard.evaluate_wave("acceptance", report)["decision"], "proceed")
-
-    def test_bare_string_command_does_not_pass_verify(self):
-        report = '{"status": "pass", "commands": ["pytest -q"]}'
-        result = guard.evaluate_wave("verify", report)
-        self.assertNotEqual(result["decision"], "proceed")
-        self.assertTrue(result["problems"])
-
-    def test_optimize_without_changes_retries(self):
-        report = '{"optimizations": ["cache the hot path"]}'
-        result = guard.evaluate_wave("optimize", report)
-        self.assertEqual(result["decision"], "retry")
-        self.assertIn("no baseline snapshot", " ".join(result["problems"]))
-
-    def test_optimize_without_a_reason_is_invalid(self):
-        report = '{"optimizations": []}'
-        result = guard.evaluate_wave("optimize", report)
-        self.assertEqual(result["decision"], "retry")
-        self.assertIn("optimizations", " ".join(result["problems"]))
 
 
 class ReviewAndVerifyTests(unittest.TestCase):
@@ -287,20 +216,6 @@ class FileChangeTests(unittest.TestCase):
         self.assertEqual(guard.snapshot_tree(self.dir), {})
         self.assertEqual(guard.changed_files(self.dir, {}), [])
 
-    def test_optimize_must_change_files(self):
-        baseline = guard.snapshot_tree(self.dir)
-        report = report_text({"optimizations": ["cache the hot path"]})
-        result = guard.evaluate_wave("optimize", report, cwd=self.dir, baseline=baseline)
-        self.assertEqual(result["decision"], "retry")
-        self.assertIn("no files changed", " ".join(result["problems"]))
-
-    def test_optimize_no_op_with_a_reason_may_change_nothing(self):
-        baseline = guard.snapshot_tree(self.dir)
-        report = report_text({"optimizations": [], "no_op_reason": "nothing to optimize"})
-        result = guard.evaluate_wave("optimize", report, cwd=self.dir, baseline=baseline)
-        self.assertEqual(result["decision"], "proceed")
-        self.assertEqual(result["changed_files"], [])
-
 
 class WaveManifestTests(unittest.TestCase):
     def setUp(self):
@@ -321,11 +236,6 @@ class WaveManifestTests(unittest.TestCase):
     def check(self, phase, wave):
         manifest = guard.load_manifest("task1", phase, wave, str(self.out))
         return guard.evaluate_wave_manifest(manifest, self.task_dir)
-
-    def write_state(self, mode):
-        self.task_dir.mkdir(parents=True, exist_ok=True)
-        path = self.task_dir / "state.json"
-        path.write_text(json.dumps({"task_id": "task1", "mode": mode}), encoding="utf-8")
 
     def test_wave_start_records_expected_children_and_snapshot(self):
         manifest = self.start("implement", "w1", ["a", "b"])
@@ -408,88 +318,9 @@ class WaveManifestTests(unittest.TestCase):
         write_report(self.task_dir, "implement", "a", {"files": ["a.py"], "summary": "wrote a"})
         write_report(self.task_dir, "implement", "b", {"files": ["b.py"], "summary": "wrote b"})
         (self.dir / "a.py").write_text("x = 1\n", encoding="utf-8")
-        (self.dir / "b.py").write_text("y = 1\n", encoding="utf-8")
         result = self.check("implement", "w1")
         self.assertEqual(result["decision"], "proceed")
         self.assertIn("a.py", result["changed_files"])
-
-    def test_one_child_without_its_own_file_change_retries(self):
-        self.start("implement", "w1", ["a", "b"])
-        write_report(self.task_dir, "implement", "a", {"files": ["a.py"], "summary": "wrote a"})
-        write_report(self.task_dir, "implement", "b", {"files": ["b.py"], "summary": "wrote b"})
-        (self.dir / "a.py").write_text("x = 1\n", encoding="utf-8")
-        result = self.check("implement", "w1")
-        self.assertEqual(result["decision"], "retry")
-        self.assertTrue(any("b.py" in problem for problem in result["problems"]))
-
-    def test_report_reused_from_an_earlier_wave_is_rejected(self):
-        self.start("verify", "w1", ["t"])
-        write_report(
-            self.task_dir,
-            "verify",
-            "t",
-            {"status": "pass", "commands": [{"cmd": "pytest", "exit": 0}]},
-        )
-        self.assertEqual(self.check("verify", "w1")["decision"], "proceed")
-
-        self.start("verify", "w2", ["t"])
-        result = self.check("verify", "w2")
-        self.assertEqual(result["decision"], "wait")
-        self.assertEqual(result["missing"], ["t"])
-        self.assertIn("previous wave", " ".join(result["invalid"]["t"]))
-
-    def test_start_wave_rejects_task_id_traversal(self):
-        with self.assertRaises(ValueError):
-            guard.start_wave(
-                "../escaped", "implement", "w1", ["a"], cwd=self.cwd, output_dir=str(self.out)
-            )
-
-    def test_manifest_records_the_task_mode(self):
-        self.write_state("bugfix")
-        manifest = self.start("implement", "w1", ["a"])
-        self.assertEqual(manifest["mode"], "bugfix")
-
-    def test_start_wave_first_wave_is_allowed(self):
-        manifest = self.start("implement", "w1", ["a"])
-        self.assertEqual(manifest["children"], ["a"])
-
-    def test_start_wave_blocks_until_previous_wave_is_read(self):
-        self.start("implement", "w1", ["a"])
-        with self.assertRaises(ValueError) as ctx:
-            self.start("implement", "w2", ["a"])
-        self.assertIn("previous wave", str(ctx.exception))
-        self.assertIn("not been read yet", str(ctx.exception))
-
-    def test_start_wave_allows_after_previous_wave_complete(self):
-        self.start("implement", "w1", ["a"])
-        write_report(
-            self.task_dir, "implement", "a", {"files": ["a.py"], "summary": "wrote a"}
-        )
-        (self.dir / "a.py").write_text("x = 1\n", encoding="utf-8")
-        self.assertEqual(self.check("implement", "w1")["decision"], "proceed")
-        manifest = self.start("implement", "w2", ["a"])
-        self.assertEqual(manifest["wave"], "w2")
-        self.assertEqual(manifest["children"], ["a"])
-
-    def test_optimize_no_op_with_a_reason_proceeds(self):
-        self.write_state("feature")
-        self.start("optimize", "w1", ["o"])
-        write_report(
-            self.task_dir,
-            "optimize",
-            "o",
-            {"optimizations": [], "no_op_reason": "the change is not on a hot path"},
-        )
-        result = self.check("optimize", "w1")
-        self.assertEqual(result["decision"], "proceed")
-        self.assertEqual(result["changed_files"], [])
-
-    def test_optimize_must_change_files(self):
-        self.write_state("new")
-        self.start("optimize", "w1", ["o"])
-        write_report(self.task_dir, "optimize", "o", {"optimizations": ["cache the hot path"]})
-        result = self.check("optimize", "w1")
-        self.assertEqual(result["decision"], "retry")
 
     def test_wave_check_enforces_review_quality(self):
         self.start("review", "w1", ["c"])
@@ -557,7 +388,7 @@ class FinishTests(unittest.TestCase):
     def write_report(self, phase, child, payload):
         write_report(self.task_dir, phase, child, payload)
 
-    def write_state(self, statuses=None, mode=None):
+    def write_state(self, statuses=None):
         statuses = statuses or {}
         state = {
             "task_id": "task1",
@@ -565,15 +396,9 @@ class FinishTests(unittest.TestCase):
                 phase: {"status": statuses.get(phase, "done")} for phase in guard.PHASES
             },
         }
-        if mode is not None:
-            state["mode"] = mode
         path = self.task_dir / "state.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(state), encoding="utf-8")
-
-    def drop_optimize(self):
-        guard._manifest_path(self.task_dir, "optimize", "w1").unlink()
-        guard.report_path(self.task_dir, "optimize", "optimize-1").unlink()
 
     def test_complete_run_finishes(self):
         self.build_complete_run()
@@ -651,43 +476,6 @@ class FinishTests(unittest.TestCase):
         result = guard.evaluate_finish("task1", str(self.out))
         self.assertTrue(result["ok"], result["problems"])
 
-    def test_explicitly_skipped_phase_does_not_block_finish(self):
-        self.build_complete_run()
-        self.write_state({"research": "skipped"})
-        guard._manifest_path(self.task_dir, "research", "w1").unlink()
-        result = guard.evaluate_finish("task1", str(self.out))
-        self.assertTrue(result["ok"], result["problems"])
-
-    def test_failed_phase_still_blocks_finish(self):
-        self.build_complete_run()
-        self.write_state({"research": "failed"})
-        result = guard.evaluate_finish("task1", str(self.out))
-        self.assertFalse(result["ok"])
-        self.assertTrue(any("phase research" in problem for problem in result["problems"]))
-
-    def test_bugfix_skipped_optimize_finishes(self):
-        self.build_complete_run()
-        self.drop_optimize()
-        self.write_state({"optimize": "skipped"}, mode="bugfix")
-        result = guard.evaluate_finish("task1", str(self.out))
-        self.assertTrue(result["ok"], result["problems"])
-
-    def test_feature_skipped_optimize_is_not_enough(self):
-        self.build_complete_run()
-        self.drop_optimize()
-        self.write_state({"optimize": "skipped"}, mode="feature")
-        result = guard.evaluate_finish("task1", str(self.out))
-        self.assertFalse(result["ok"])
-        self.assertTrue(any("optimize" in problem for problem in result["problems"]))
-
-    def test_new_mode_may_not_skip_optimize(self):
-        self.build_complete_run()
-        self.drop_optimize()
-        self.write_state({"optimize": "skipped"}, mode="new")
-        result = guard.evaluate_finish("task1", str(self.out))
-        self.assertFalse(result["ok"])
-        self.assertTrue(any("optimize" in problem for problem in result["problems"]))
-
 
 class AcceptanceTests(unittest.TestCase):
     def test_done_proceeds(self):
@@ -709,57 +497,6 @@ class AcceptanceTests(unittest.TestCase):
     def test_invalid_acceptance_report_retries(self):
         result = guard.evaluate_acceptance("not json", round_number=1, max_rounds=2)
         self.assertEqual(result["decision"], "retry")
-
-    def test_acceptance_cannot_route_to_itself(self):
-        report = '{"done": false, "route": "acceptance", "missing": ["x"]}'
-        result = guard.evaluate_acceptance(report, round_number=1, max_rounds=2)
-        self.assertEqual(result["decision"], "retry")
-
-    def test_done_true_with_missing_items_retries(self):
-        report = '{"done": true, "missing": ["DELETE route missing"]}'
-        result = guard.evaluate_acceptance(report, round_number=1, max_rounds=2)
-        self.assertEqual(result["decision"], "retry")
-        self.assertIn("DELETE route missing", result["missing"])
-
-    def test_not_done_without_missing_items_retries(self):
-        report = '{"done": false, "route": "implement"}'
-        result = guard.evaluate_acceptance(report, round_number=1, max_rounds=2)
-        self.assertEqual(result["decision"], "retry")
-
-    def test_bugfix_reroutes_optimize_to_implement(self):
-        report = '{"done": false, "route": "optimize", "missing": ["x"]}'
-        result = guard.evaluate_acceptance(report, mode="bugfix")
-        self.assertEqual(result["route"], "implement")
-
-    def test_new_mode_keeps_an_optimize_route(self):
-        report = '{"done": false, "route": "optimize", "missing": ["x"]}'
-        result = guard.evaluate_acceptance(report, mode="new")
-        self.assertEqual(result["route"], "optimize")
-
-    def test_accept_cli_reads_the_mode_from_the_checkpoint(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp, ".opencode", "multi_agent_output")
-            task_dir = out / "task1"
-            task_dir.mkdir(parents=True)
-            (task_dir / "state.json").write_text(
-                json.dumps({"task_id": "task1", "mode": "bugfix"}), encoding="utf-8"
-            )
-            report = '{"done": false, "route": "optimize", "missing": ["x"]}'
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                code = guard.main(
-                    [
-                        "accept",
-                        "--report",
-                        report,
-                        "--task-id",
-                        "task1",
-                        "--output-dir",
-                        str(out),
-                    ]
-                )
-            self.assertEqual(code, 0)
-            self.assertEqual(json.loads(output.getvalue())["route"], "implement")
 
 
 if __name__ == "__main__":

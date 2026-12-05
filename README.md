@@ -92,56 +92,18 @@ starts; a wave that returns an invalid report or changes no files is retried.
    If it is not done, the routed phase and everything after it re-run, for at
    most 2 rounds.
 
-## Task modes
-
-The same pipeline builds new projects, adds features to an existing repository
-and fixes bugs. A **task mode** tells it how much process the request deserves.
-
-| Mode | When | Plan | Optimize | Documentation |
-|------|------|------|----------|---------------|
-| `new` | Empty repo, or a new standalone component | 2-6 subtasks, interfaces defined | Runs over the whole result | Full README, API and deployment docs |
-| `feature` | Adding a capability to an existing repo | 1-4 subtasks, reuse existing contracts | Runs, scoped to the code the request touches | Additive only; never rewrite existing docs |
-| `bugfix` | A defect, crash, regression or failing test | 1-2 subtasks: reproduce, fix, regression test | Skipped and checkpointed as `skipped` | No doc rewrite; at most a changelog line |
-
-Pass the mode as the first argument to `/generate` or `/pr`:
-
-```bash
-/multi_agent_codegen:generate --mode new "Create a REST API for task management"
-/multi_agent_codegen:generate --mode feature "Add pagination to GET /tasks"
-/multi_agent_codegen:generate --mode bugfix "Fix the 500 on POST /tasks"
-```
-
-`auto` is the default: the orchestrator resolves it before the run starts - a
-repository without source files is `new`, a request that reports a defect is
-`bugfix`, anything else in an existing repository is `feature`.
-
-The mode is stored in the checkpoint, so the guardrails follow it:
-
-```bash
-python skill/scripts/state.py init --task-id <id> --request "<request>" --mode bugfix
-python skill/scripts/state.py set-mode --task-id <id> --mode feature   # resolve auto later
-```
-
-- `implement` always has to change real files.
-- A mode never weakens a guardrail: an optimizer that claims a change must
-  really change the files it declares, or report a `no_op_reason`.
-- Any phase may be explicitly skipped, but `optimize` may only be skipped in a
-  `bugfix` run; `guard.py finish` refuses the others.
-- The planner sizes the plan to the mode, and the aggregator only writes the
-  documentation the mode allows.
-
 ## Agents
 
 | Agent | Role | Model |
 |-------|------|-------|
-| `multi-agent-orchestrator` | Runs the pipeline, launches every wave | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
-| `planner` | Task decomposition & architecture | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
-| `researcher` | Best practices, libraries, patterns | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
-| `worker` | Implements the subtasks | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
-| `critic` | Reviews, scores and requests fixes | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
+| `multi-agent-orchestrator` | Runs the pipeline, launches every wave | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
+| `planner` | Task decomposition & architecture | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
+| `researcher` | Best practices, libraries, patterns | `nvidia/stepfun-ai/step-5-preview` |
+| `worker` | Implements the subtasks | `nvidia/nvidia/nemotron-3.5-bolt-e4b` |
+| `critic` | Reviews, scores and requests fixes | `nvidia/mistralai/mistral-large-4-1t-a52b` |
 | `optimizer` | Performance, memory, scalability | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` |
-| `tester` | Build, tests and lint gate | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
-| `aggregator` | Integrates, tests, writes the docs | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
+| `tester` | Build, tests and lint gate | `nvidia/mistralai/mistral-large-4-1t-a52b` |
+| `aggregator` | Integrates, tests, writes the docs | `opencode/deepseek-v4.1-flash-free` |
 | `acceptor` | Acceptance gate; routes missing work back | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` |
 
 Model ids are plain `provider/model` references. Swap them in `agents/*.md`
@@ -156,12 +118,12 @@ skill/                              # copy into your OpenCode skills directory
   models.yaml
   __init__.py
   commands.py
+  handlers.py
   README.md
   scripts/
     pipeline_config.py
     sync_models.py
     doctor.py
-    task_mode.py
     state.py
     guard.py
     ship.py
@@ -229,8 +191,6 @@ Restart the TUI (or `/reload`) so the new agents and commands are picked up.
 
 ```bash
 /multi_agent_codegen:generate "Create a REST API for task management with users, projects and tasks"
-/multi_agent_codegen:generate --mode feature "Add pagination to GET /tasks"
-/multi_agent_codegen:generate --mode bugfix "Fix the 500 on POST /tasks"
 /multi_agent_codegen:verify
 /multi_agent_codegen:resume abc12345
 /multi_agent_codegen:pr "Create a REST API for task management"
@@ -258,8 +218,7 @@ problem instead of guessing script paths.
 ## Checkpoints and resume
 
 Each run writes `.opencode/multi_agent_output/<task_id>/state.json` after every
-phase, together with the task mode the run was started in. If a run is
-interrupted, continue it instead of starting over:
+phase. If a run is interrupted, continue it instead of starting over:
 
 ```bash
 python skill/scripts/state.py list
@@ -301,8 +260,7 @@ python skill/scripts/guard.py wave-check --task-id <id> --phase implement --wave
 - `wait` — one or more expected reports are missing or invalid; the `missing`
   list names the child ids to re-run. Never advance on `wait`.
 - `retry` — every report exists, but an `implement` / `optimize` wave changed no
-  files since the before-wave snapshot. In `feature` mode an `optimize` wave
-  may report a `no_op_reason` instead; in `bugfix` mode it never runs.
+  files since the before-wave snapshot.
 - `revise` — a review is below 8.0, is not approved, or has a high severity
   issue; or a verify failed or had a non-zero command exit. The findings go back
   to the owning worker.
@@ -317,11 +275,8 @@ same `--task-id`, `--phase` and `--wave` so it can use the before-wave snapshot.
 
 ```bash
 python skill/scripts/guard.py accept --report-file accept.json \
-  --task-id <id> --round 1 --max-rounds 2
+  --round 1 --max-rounds 2
 ```
-
-`--task-id` is optional; it lets `guard.py` read the task mode from the
-checkpoint. Pass `--mode new|feature|bugfix` to set it explicitly instead.
 
 - `proceed` — the request is satisfied;
 - `loop` — the report names a `route` (phase) and `missing` items; the pipeline
@@ -334,11 +289,11 @@ Finally, `finish` is the hard completion gate:
 python skill/scripts/guard.py finish --task-id <id>
 ```
 
-It prints `OK` and exits 0 only when every phase is `done` (or explicitly
-`skipped`), every wave is complete, the last verify is `pass` with all command
-exits zero, and the last acceptance is `done: true`. Otherwise it prints
-`NOT OK` and exits non-zero. A run never reports success while acceptance is
-`loop`/`escalate` or `finish` is not `OK`.
+It prints `OK` and exits 0 only when every phase is `done`, every wave is
+complete, the last verify is `pass` with all command exits zero, and the last
+acceptance is `done: true`. Otherwise it prints `NOT OK` and exits non-zero. A
+run never reports success while acceptance is `loop`/`escalate` or `finish` is
+not `OK`.
 
 ## Delivery
 
@@ -364,11 +319,8 @@ python skill/scripts/ship.py --task-id <id> --title "feat: task API" --dry-run
 python skill/scripts/ship.py --task-id <id> --title "feat: task API"
 ```
 
-It refuses to ship unless `guard.py finish` returns `OK`, branches from the
-fetched base branch rather than the current `HEAD`, and refuses to overwrite an
-existing `multi-agent/<task_id>` branch unless you pass `--force`. It also
-refuses to ship a clean working tree unless you pass `--allow-empty`, which
-creates an empty commit.
+It never pushes to the base branch, and it refuses to ship a clean working tree
+unless you pass `--allow-empty`.
 
 ## Configuration
 
@@ -401,9 +353,9 @@ python skill/scripts/sync_models.py           # rewrite the agent files
 python skill/scripts/sync_models.py --check   # fail if anything drifted
 ```
 
-The agent definitions in `agents/*.md` and the subagent block in
-`skill/skill.yaml` both read from it, so a model change can no longer drift
-between them.
+The agent definitions in `agents/*.md`, the subagent block in `skill/skill.yaml`
+and the legacy runner in `skill/handlers.py` all read from it, so a model
+change can no longer drift between them.
 
 ## Doctor
 
@@ -412,8 +364,8 @@ python skill/scripts/doctor.py
 ```
 
 It checks the Python version, the skill files, `models.yaml`, every agent file
-and its model, the commands, `git`, `gh` authentication and the output
-directory. It exits non-zero when something is broken.
+and its model, the commands, the legacy runner, `git`, `gh` authentication and
+the output directory. It exits non-zero when something is broken.
 
 ```bash
 /multi_agent_codegen:doctor
@@ -471,8 +423,8 @@ git push origin --delete feat/my-change
 
 ## Notes
 
-- The live pipeline runs through the `subagent` tool and the `agents/*.md`
-  definitions; there is no script that runs the pipeline in-process.
+- `handlers.py` is a legacy mock pipeline runner kept for reference; the live
+  pipeline runs through the `subagent` tool, not the script.
 - The default aggregator uses OpenCode's free DeepSeek V4.1 Flash. Most other
   agents use NVIDIA-hosted models — set the matching provider credentials.
 - The `agents/` directory shipped with the skill is the source of truth for the

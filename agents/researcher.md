@@ -1,7 +1,7 @@
 ---
 description: Technical Researcher - finds best practices, patterns, libraries for subtasks
 mode: subagent
-model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+model: nvidia/stepfun-ai/step-5-preview
 color: "#9d7cd8"
 permissions:
   - action: edit

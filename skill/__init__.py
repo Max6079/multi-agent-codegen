@@ -15,8 +15,20 @@ Usage in OpenCode:
 """
 
 from .commands import COMMANDS, SKILL_METADATA
+from .handlers import (
+    handle_generate,
+    handle_demo, 
+    handle_list_agents,
+    generate_code,
+    list_agents
+)
 
 __all__ = [
     "COMMANDS",
-    "SKILL_METADATA",
+    "SKILL_METADATA", 
+    "handle_generate",
+    "handle_demo",
+    "handle_list_agents",
+    "generate_code",
+    "list_agents"
 ]
