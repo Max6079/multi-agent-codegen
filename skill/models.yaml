@@ -6,19 +6,13 @@
 # `sync_models.py --check` fails when agents/*.md or skill/skill.yaml drift
 # away from this file. `python skill/scripts/doctor.py` validates the whole
 # installation.
-#
-# Provider/model references: all agents use NVIDIA
-# (``nvidia/nvidia/nemotron-3-ultra-550b-a55b`` or
-# ``nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b``).
-# The experimental model (groq/qwen3.8-27b) is not assigned to any production
-# agent and is not mandatory.
 agents:
-  multi-agent-orchestrator: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
-  planner: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
-  researcher: nvidia/nvidia/nemotron-3-ultra-550b-a55b
-  worker: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
-  critic: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+  multi-agent-orchestrator: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+  planner: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+  researcher: nvidia/stepfun-ai/step-5-preview
+  worker: nvidia/nvidia/nemotron-3.5-bolt-e4b
+  critic: nvidia/mistralai/mistral-large-4-1t-a52b
   optimizer: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
-  tester: nvidia/nvidia/nemotron-3-ultra-550b-a55b
-  aggregator: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+  tester: nvidia/mistralai/mistral-large-4-1t-a52b
+  aggregator: opencode/deepseek-v4.1-flash-free
   acceptor: nvidia/nvidia/nemotron-3-ultra-550b-a55b

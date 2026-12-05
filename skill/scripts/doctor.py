@@ -11,6 +11,7 @@ Reports one line per check and exits non-zero when something is broken.
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -44,15 +45,9 @@ EXPECTED_AGENTS = [
 
 EXPECTED_COMMANDS = ["generate", "verify", "resume", "pr", "demo", "list-agents"]
 
-SKILL_FILES = [
-    "SKILL.md",
-    "skill.yaml",
-    "models.yaml",
-    "scripts/state.py",
-    "scripts/guard.py",
-    "scripts/task_mode.py",
-    "scripts/ship.py",
-]
+SKILL_FILES = ["SKILL.md", "skill.yaml", "models.yaml", "scripts/state.py", "scripts/ship.py"]
+
+MODEL_LITERAL = re.compile(r'"(?:nvidia|opencode|anthropic|google)/[^"]+"')
 
 
 class Report:
@@ -160,6 +155,17 @@ def check_commands(report: Report, config: Path) -> None:
                 report.fail(f"missing command {command} in {location}")
 
 
+def check_handlers(report: Report) -> None:
+    path = skill_dir() / "handlers.py"
+    if not path.is_file():
+        return
+    literals = MODEL_LITERAL.findall(path.read_text(encoding="utf-8"))
+    if literals:
+        report.fail(f"handlers.py hardcodes {len(literals)} model literal(s); read them from models.yaml")
+    else:
+        report.ok("handlers.py reads models from models.yaml")
+
+
 def check_tools(report: Report) -> None:
     if shutil.which("git"):
         report.ok("git is on PATH")
@@ -204,6 +210,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     check_agents(report, models)
     check_skill_yaml(report, models)
     check_commands(report, config)
+    check_handlers(report)
     check_tools(report)
     check_output_dir(report, Path(args.output_dir))
 
